@@ -1,0 +1,1361 @@
+import { useState, useEffect, useCallback } from 'react';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  FlaskConical, Send, Radar, Eye, BookOpen, History,
+  ToggleLeft, ToggleRight, AlertCircle, CheckCircle2, Loader2,
+  Info, Zap, Clock, XCircle, Cpu, ArrowRight, AlertTriangle,
+  WifiOff, ChevronLeft, ChevronRight, Download, ExternalLink,
+  Gauge, HardDrive, Activity, Droplets, Shield, Menu,
+  HelpCircle, Hourglass, Terminal, Sparkles, FileDown,
+  CircleDot, Beaker, RotateCw
+} from 'lucide-react';
+import {
+  submitJob, getProteinSamples, getProteins, getJobStatus,
+  getJobOutputs, getJobAccounting, checkHealth, getProteinDetail
+} from '../api/client';
+import {
+  validateFasta, addToHistory, updateHistoryStatus, getHistory,
+  getCategoryIcon, getCategoryLabel, getPlddtColor
+} from '../utils';
+import type {
+  JobSubmitRequest, HistoryEntry, JobOutputsResponse,
+  JobAccountingResponse
+} from '../types';
+import MolViewer from '../components/viewer/MolViewer';
+import PlddtChart from '../components/charts/PlddtChart';
+import PaeHeatmap from '../components/charts/PaeHeatmap';
+
+import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../components/ui/card';
+import { Badge } from '../components/ui/badge';
+import { Button } from '../components/ui/button';
+import { Progress } from '../components/ui/progress';
+import { TooltipProvider, Tooltip, TooltipTrigger, TooltipContent } from '../components/ui/tooltip';
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+//  TYPES
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+type Section = 'ingesta' | 'radar' | 'visor' | 'catalog' | 'history';
+
+interface ViewingJob {
+  jobId: string;
+  outputs: JobOutputsResponse | null;
+  accounting: JobAccountingResponse | null;
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+//  EDUCATIONAL TOOLTIP
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+function SciTooltip({ term, children }: { term: string; children: React.ReactNode }) {
+  const glossary: Record<string, string> = {
+    'FASTA': 'Formato estándar para representar secuencias de proteínas. La primera línea (>) es la cabecera con metadatos, seguida de la cadena de aminoácidos.',
+    'pLDDT': 'predicted Local Distance Difference Test — métrica de confianza (0-100) que indica cuán fiable es cada posición de la estructura predicha. Azul = alta confianza.',
+    'PAE': 'Predicted Aligned Error — mapa de calor que muestra el error esperado entre pares de residuos. Bloques azules indican dominios bien definidos.',
+    'AlphaFold2': 'Red neuronal de DeepMind que predice la estructura 3D de proteínas a partir de su secuencia de aminoácidos con precisión atómica.',
+    'Slurm': 'Gestor de colas del supercomputador CESGA FinisTerrae III. Asigna GPU, memoria y CPUs a tu trabajo.',
+    'PDB': 'Protein Data Bank — formato de archivo que contiene las coordenadas atómicas 3D de la estructura predicha.',
+    'mmCIF': 'Formato alternativo al PDB, más moderno y con soporte para estructuras complejas de gran tamaño.',
+    'GPU A100': 'Acelerador NVIDIA para cálculo científico. El modelo AlphaFold2 requiere GPU para el plegado de proteínas.',
+    'HPC': 'High Performance Computing — recursos del supercomputador (CPU-hours, GPU-hours, memoria) consumidos por tu predicción.',
+    'MSA': 'Multiple Sequence Alignment — búsqueda de proteínas homólogas que ayuda a AlphaFold2 a entender la evolución de la secuencia.',
+  };
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span className="inline-flex items-center gap-0.5 cursor-help border-b border-dashed border-gray-300">
+          {children}
+          <HelpCircle className="w-3 h-3 text-gray-400" />
+        </span>
+      </TooltipTrigger>
+      <TooltipContent side="top">
+        <p className="font-semibold text-secondary mb-1">{term}</p>
+        <p>{glossary[term] || term}</p>
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+//  MAIN DASHBOARD
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+export default function FullDashboard() {
+  const queryClient = useQueryClient();
+  const [section, setSection] = useState<Section>('ingesta');
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [mobileSidebar, setMobileSidebar] = useState(false);
+
+  const [fastaInput, setFastaInput] = useState('');
+  const [filename, setFilename] = useState('proteina.fasta');
+  const [expertMode, setExpertMode] = useState(false);
+  const [gpus, setGpus] = useState(1);
+  const [cpus, setCpus] = useState(8);
+  const [memoryGb, setMemoryGb] = useState(32);
+  const [maxRuntime, setMaxRuntime] = useState(3600);
+
+  const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
+  const [historyEntries, setHistoryEntries] = useState<HistoryEntry[]>(getHistory());
+  const [viewingJob, setViewingJob] = useState<ViewingJob | null>(null);
+  const [catalogSearch, setCatalogSearch] = useState('');
+  const [catalogCategory, setCatalogCategory] = useState('all');
+
+  const healthQuery = useQuery({
+    queryKey: ['health'],
+    queryFn: checkHealth,
+    retry: 3,
+    retryDelay: 5000,
+  });
+
+  const refreshHistory = useCallback(() => setHistoryEntries(getHistory()), []);
+  const activeJobs = historyEntries.filter(h => h.status === 'PENDING' || h.status === 'RUNNING');
+
+  const navItems = [
+    { key: 'ingesta' as Section, label: 'Ingesta', icon: Send, desc: 'Nueva predicción' },
+    { key: 'radar' as Section, label: 'Radar', icon: Radar, desc: 'Monitor de jobs' },
+    { key: 'visor' as Section, label: 'Visor', icon: Eye, desc: 'Resultados 3D' },
+    { key: 'catalog' as Section, label: 'Catálogo', icon: BookOpen, desc: '22 proteínas' },
+    { key: 'history' as Section, label: 'Historial', icon: History, desc: 'Actividad' },
+  ];
+
+  const openInVisor = async (jobId: string) => {
+    setViewingJob({ jobId, outputs: null, accounting: null });
+    setSection('visor');
+    try {
+      const [outputs, accounting] = await Promise.all([
+        queryClient.fetchQuery({ queryKey: ['job-outputs', jobId], queryFn: () => getJobOutputs(jobId) }),
+        queryClient.fetchQuery({ queryKey: ['job-accounting', jobId], queryFn: () => getJobAccounting(jobId) }),
+      ]);
+      setViewingJob({ jobId, outputs, accounting });
+      if (outputs.protein_metadata) {
+        updateHistoryStatus(jobId, 'COMPLETED', outputs.protein_metadata.protein_name);
+        refreshHistory();
+      }
+    } catch (err) {
+      console.error('Error loading results:', err);
+    }
+  };
+
+  return (
+    <TooltipProvider delayDuration={200}>
+      <div className="h-screen flex bg-gray-50/50 overflow-hidden">
+        {mobileSidebar && <div className="fixed inset-0 bg-black/20 backdrop-blur-sm z-40 lg:hidden" onClick={() => setMobileSidebar(false)} />}
+
+        {/* SIDEBAR */}
+        <aside className={`
+          ${mobileSidebar ? 'translate-x-0' : '-translate-x-full'}
+          lg:translate-x-0 fixed lg:static z-50 h-full
+          ${sidebarOpen ? 'w-56' : 'w-[68px]'}
+          bg-white border-r border-gray-200/80 flex flex-col transition-all duration-200 shadow-sm
+        `}>
+          <div className={`p-4 border-b border-gray-100 flex items-center ${sidebarOpen ? 'gap-3' : 'justify-center'}`}>
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-primary to-blue-700 flex items-center justify-center shadow-md shadow-primary/25">
+              <FlaskConical className="w-5 h-5 text-white" />
+            </div>
+            {sidebarOpen && (
+              <div className="overflow-hidden">
+                <span className="text-base font-bold text-secondary whitespace-nowrap tracking-tight">
+                  Local<span className="text-primary">Fold</span>
+                </span>
+                <p className="text-[10px] text-gray-400 -mt-0.5 tracking-wide">CESGA · FINIS TERRAE III</p>
+              </div>
+            )}
+          </div>
+
+          <nav className="flex-1 py-3 px-2 space-y-0.5">
+            {sidebarOpen && <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider px-3 mb-2">Navegación</p>}
+            {navItems.map((item) => {
+              const isActive = section === item.key;
+              const hasAlert = item.key === 'radar' && activeJobs.length > 0;
+              return (
+                <Tooltip key={item.key}>
+                  <TooltipTrigger asChild>
+                    <button
+                      onClick={() => { setSection(item.key); setMobileSidebar(false); }}
+                      className={`w-full flex items-center ${sidebarOpen ? 'gap-3 px-3' : 'justify-center px-0'} py-2.5 rounded-lg text-sm transition-all relative group ${
+                        isActive
+                          ? 'bg-primary text-white shadow-md shadow-primary/20'
+                          : 'text-gray-500 hover:bg-gray-50 hover:text-secondary'
+                      }`}
+                    >
+                      <item.icon className={`w-[18px] h-[18px] shrink-0 ${isActive ? '' : 'group-hover:text-primary'}`} />
+                      {sidebarOpen && (
+                        <div className="overflow-hidden text-left">
+                          <span className="font-medium block leading-tight">{item.label}</span>
+                          {!isActive && <p className="text-[10px] opacity-50 leading-tight">{item.desc}</p>}
+                        </div>
+                      )}
+                      {hasAlert && (
+                        <span className={`absolute ${sidebarOpen ? 'right-2' : '-top-0.5 -right-0.5'} min-w-[18px] h-[18px] rounded-full bg-amber-500 text-white text-[10px] flex items-center justify-center font-bold shadow-sm`}>
+                          {activeJobs.length}
+                        </span>
+                      )}
+                    </button>
+                  </TooltipTrigger>
+                  {!sidebarOpen && <TooltipContent side="right">{item.label}</TooltipContent>}
+                </Tooltip>
+              );
+            })}
+          </nav>
+
+          <div className="p-2 border-t border-gray-100 hidden lg:block">
+            {sidebarOpen && (
+              <div className="px-3 py-2 mb-2">
+                <div className="flex items-center gap-2 text-[10px]">
+                  {healthQuery.isSuccess ? (
+                    <span className="flex items-center gap-1.5 text-green-600">
+                      <span className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse" />
+                      API Online
+                    </span>
+                  ) : healthQuery.isLoading ? (
+                    <span className="flex items-center gap-1.5 text-amber-600">
+                      <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                      Conectando...
+                    </span>
+                  ) : (
+                    <span className="flex items-center gap-1.5 text-red-500">
+                      <WifiOff className="w-2.5 h-2.5" />
+                      Desconectado
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+            <button
+              onClick={() => setSidebarOpen(!sidebarOpen)}
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 text-gray-400 hover:text-gray-600 rounded-lg hover:bg-gray-50 text-xs transition-colors"
+            >
+              {sidebarOpen ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+              {sidebarOpen && 'Colapsar'}
+            </button>
+          </div>
+        </aside>
+
+        {/* MAIN */}
+        <div className="flex-1 flex flex-col min-w-0">
+          <header className="h-13 bg-white border-b border-gray-200/80 flex items-center px-5 gap-3 shrink-0 shadow-sm">
+            <button className="lg:hidden text-gray-500" onClick={() => setMobileSidebar(true)}>
+              <Menu className="w-5 h-5" />
+            </button>
+
+            <div className="flex items-center gap-2">
+              {(() => { const Icon = navItems.find(n => n.key === section)!.icon; return <Icon className="w-4 h-4 text-primary" />; })()}
+              <span className="text-sm font-semibold text-secondary">{navItems.find(n => n.key === section)?.label}</span>
+              <Badge variant="muted" className="hidden sm:inline-flex">{navItems.find(n => n.key === section)?.desc}</Badge>
+            </div>
+
+            <div className="flex-1" />
+
+            <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gray-50 border border-gray-100">
+              {healthQuery.isSuccess ? (
+                <>
+                  <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
+                  <span className="text-xs text-green-700 font-medium">CESGA Online</span>
+                </>
+              ) : healthQuery.isLoading ? (
+                <>
+                  <Loader2 className="w-3 h-3 animate-spin text-amber-500" />
+                  <span className="text-xs text-amber-600 font-medium">Conectando...</span>
+                </>
+              ) : (
+                <>
+                  <WifiOff className="w-3 h-3 text-red-500" />
+                  <span className="text-xs text-red-600 font-medium">Offline</span>
+                </>
+              )}
+            </div>
+
+            {activeJobs.length > 0 && (
+              <Button variant="outline" size="sm" onClick={() => setSection('radar')} className="gap-1.5">
+                <Loader2 className="w-3 h-3 animate-spin text-primary" />
+                {activeJobs.length} activo{activeJobs.length > 1 ? 's' : ''}
+              </Button>
+            )}
+          </header>
+
+          <main className="flex-1 overflow-auto">
+            {section === 'ingesta' && (
+              <IngestaSection
+                fastaInput={fastaInput} setFastaInput={setFastaInput}
+                filename={filename} setFilename={setFilename}
+                expertMode={expertMode} setExpertMode={setExpertMode}
+                gpus={gpus} setGpus={setGpus}
+                cpus={cpus} setCpus={setCpus}
+                memoryGb={memoryGb} setMemoryGb={setMemoryGb}
+                maxRuntime={maxRuntime} setMaxRuntime={setMaxRuntime}
+                onSubmitted={refreshHistory}
+                goToRadar={() => setSection('radar')}
+              />
+            )}
+            {section === 'radar' && (
+              <RadarSection
+                historyEntries={historyEntries}
+                refreshHistory={refreshHistory}
+                selectedJobId={selectedJobId}
+                setSelectedJobId={setSelectedJobId}
+                openInVisor={openInVisor}
+              />
+            )}
+            {section === 'visor' && (
+              <VisorSection
+                viewingJob={viewingJob}
+                historyEntries={historyEntries}
+                openInVisor={openInVisor}
+              />
+            )}
+            {section === 'catalog' && (
+              <CatalogSection
+                search={catalogSearch} setSearch={setCatalogSearch}
+                category={catalogCategory} setCategory={setCatalogCategory}
+                onSelectProtein={(fasta: string, name: string) => {
+                  setFastaInput(fasta);
+                  setFilename(`${name.toLowerCase().replace(/\s+/g, '_')}.fasta`);
+                  setSection('ingesta');
+                }}
+              />
+            )}
+            {section === 'history' && (
+              <HistorySection
+                entries={historyEntries}
+                openInVisor={openInVisor}
+                goToRadar={(jobId: string) => { setSelectedJobId(jobId); setSection('radar'); }}
+              />
+            )}
+          </main>
+        </div>
+      </div>
+    </TooltipProvider>
+  );
+}
+
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+//  SECTION: INGESTA
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+function IngestaSection({ fastaInput, setFastaInput, filename, setFilename, expertMode, setExpertMode, gpus, setGpus, cpus, setCpus, memoryGb, setMemoryGb, maxRuntime, setMaxRuntime, onSubmitted, goToRadar }: any) {
+  const validation = fastaInput.trim() ? validateFasta(fastaInput) : null;
+  const samplesQuery = useQuery({ queryKey: ['protein-samples'], queryFn: getProteinSamples });
+
+  const submitMutation = useMutation({
+    mutationFn: (data: JobSubmitRequest) => submitJob(data),
+    onSuccess: (data) => {
+      addToHistory({
+        job_id: data.job_id,
+        fasta_filename: filename,
+        submitted_at: new Date().toISOString(),
+        status: 'PENDING',
+      });
+      onSubmitted();
+      setFastaInput('');
+    },
+  });
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!validation?.valid) return;
+    submitMutation.mutate({
+      fasta_sequence: fastaInput.trim(),
+      fasta_filename: filename,
+      gpus, cpus, memory_gb: memoryGb, max_runtime_seconds: maxRuntime,
+    });
+  };
+
+  const seqLen = fastaInput.trim() ? fastaInput.split('\n').slice(1).join('').replace(/\s/g, '').length : 0;
+
+  return (
+    <div className="p-6 max-w-5xl mx-auto animate-slide-up">
+      <div className="mb-6">
+        <h2 className="text-xl font-bold text-secondary">Nueva predicción de estructura</h2>
+        <p className="text-sm text-gray-500 mt-1">
+          Introduce una secuencia <SciTooltip term="FASTA">FASTA</SciTooltip> para predecir su estructura 3D con <SciTooltip term="AlphaFold2">AlphaFold2</SciTooltip>
+        </p>
+      </div>
+
+      <form onSubmit={handleSubmit}>
+        <div className="grid lg:grid-cols-3 gap-6">
+          <div className="lg:col-span-2 space-y-4">
+            <Card>
+              <CardHeader>
+                <div className="flex items-center justify-between">
+                  <CardTitle className="flex items-center gap-2">
+                    <Beaker className="w-4 h-4 text-primary" />
+                    Secuencia FASTA
+                  </CardTitle>
+                  {validation && (
+                    <Badge variant={validation.valid ? 'success' : 'danger'}>
+                      {validation.valid ? <><CheckCircle2 className="w-3 h-3 mr-1" /> Válida · {seqLen} aa</> : <><AlertCircle className="w-3 h-3 mr-1" /> {validation.error}</>}
+                    </Badge>
+                  )}
+                </div>
+              </CardHeader>
+              <CardContent>
+                <textarea
+                  value={fastaInput}
+                  onChange={(e) => setFastaInput(e.target.value)}
+                  placeholder={">sp|P0CG47|UBQ_HUMAN Ubiquitin OS=Homo sapiens\nMQIFVKTLTGKTITLEVEPSDTIENVKAKIQDKEGIPPDQQRLIF..."}
+                  className="w-full h-44 px-4 py-3 border border-gray-200 rounded-lg font-mono text-sm resize-y focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary bg-gray-50/50 placeholder:text-gray-300"
+                  spellCheck={false}
+                />
+                {samplesQuery.data && (
+                  <div className="mt-3 pt-3 border-t border-gray-100">
+                    <p className="text-xs text-gray-500 mb-2 flex items-center gap-1"><Zap className="w-3 h-3 text-amber-500" /> Ejemplos rápidos del catálogo:</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {samplesQuery.data.map((s: any) => (
+                        <Button key={s.protein_id} type="button" variant="secondary" size="sm"
+                          onClick={() => { setFastaInput(s.fasta_sequence); setFilename(`${s.protein_name.toLowerCase().replace(/\s+/g, '_')}.fasta`); }}
+                          className="text-xs h-7">
+                          {s.protein_name} <Badge variant="muted" className="ml-1">{s.length} aa</Badge>
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            <div className="grid sm:grid-cols-2 gap-4">
+              <Card>
+                <CardContent className="p-4">
+                  <label className="text-xs font-semibold text-secondary block mb-1.5">Nombre del archivo</label>
+                  <input type="text" value={filename} onChange={(e) => setFilename(e.target.value)}
+                    className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary bg-gray-50/50" />
+                </CardContent>
+              </Card>
+              <Card className="flex items-center justify-between p-4">
+                <div>
+                  <p className="text-xs font-semibold text-secondary">Modo</p>
+                  <p className="text-[11px] text-gray-400 mt-0.5">{expertMode ? 'Parámetros HPC avanzados' : 'Estándar (1 GPU A100)'}</p>
+                </div>
+                <button type="button" onClick={() => setExpertMode(!expertMode)} className="flex items-center gap-1.5 p-1">
+                  {expertMode ? <ToggleRight className="w-8 h-8 text-primary" /> : <ToggleLeft className="w-8 h-8 text-gray-300" />}
+                </button>
+              </Card>
+            </div>
+
+            {expertMode && (
+              <Card>
+                <CardContent className="p-4">
+                  <p className="text-xs font-semibold text-secondary mb-3 flex items-center gap-1.5">
+                    <SciTooltip term="HPC">Recursos HPC</SciTooltip>
+                  </p>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    {[
+                      { label: 'GPUs', val: gpus, set: setGpus, min: 0, max: 4 },
+                      { label: 'CPUs', val: cpus, set: setCpus, min: 1, max: 64 },
+                      { label: 'RAM (GB)', val: memoryGb, set: setMemoryGb, min: 1, max: 256 },
+                      { label: 'Tiempo (s)', val: maxRuntime, set: setMaxRuntime, min: 60, max: 86400 },
+                    ].map((p) => (
+                      <div key={p.label}>
+                        <label className="text-[11px] text-gray-500 block mb-1">{p.label}</label>
+                        <input type="number" min={p.min} max={p.max} value={p.val} onChange={(e) => p.set(Number(e.target.value))}
+                          className="w-full px-3 py-1.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 bg-gray-50/50" />
+                      </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
+            {submitMutation.isError && (
+              <Card className="border-red-200 bg-red-50">
+                <CardContent className="p-4 flex items-start gap-3">
+                  <AlertTriangle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-sm font-semibold text-red-700">Error al enviar</p>
+                    <p className="text-xs text-red-600 mt-0.5">{(submitMutation.error as Error).message}</p>
+                    <p className="text-[11px] text-red-400 mt-1.5">El servidor puede tardar ~30s en despertar (cold-start). Inténtalo de nuevo.</p>
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
+            {submitMutation.isSuccess && (
+              <Card className="border-green-200 bg-green-50">
+                <CardContent className="p-4 flex items-center justify-between">
+                  <span className="flex items-center gap-2 text-sm text-green-700 font-medium">
+                    <CheckCircle2 className="w-4.5 h-4.5" /> Trabajo enviado al CESGA
+                  </span>
+                  <Button variant="success" size="sm" onClick={goToRadar}>
+                    Ir al Radar <ArrowRight className="w-3 h-3" />
+                  </Button>
+                </CardContent>
+              </Card>
+            )}
+
+            <Button type="submit" disabled={!validation?.valid || submitMutation.isPending} className="w-full h-12 text-base shadow-lg shadow-primary/20">
+              {submitMutation.isPending
+                ? <><Loader2 className="w-5 h-5 animate-spin" /> Enviando al supercomputador...</>
+                : <><Send className="w-5 h-5" /> Predecir estructura 3D</>}
+            </Button>
+          </div>
+
+          <div className="space-y-4">
+            <Card className="bg-gradient-to-br from-primary/5 to-blue-50 border-primary/15">
+              <CardHeader>
+                <CardTitle className="text-primary flex items-center gap-1.5"><Sparkles className="w-4 h-4" /> Cómo funciona</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <ol className="text-xs text-gray-600 space-y-3">
+                  {[
+                    'Pega tu secuencia FASTA o selecciona del catálogo',
+                    'El sistema encola tu trabajo en el supercomputador via Slurm',
+                    'Observa el progreso en tiempo real en el Radar',
+                    'Explora la estructura 3D y métricas de confianza en el Visor',
+                  ].map((step, i) => (
+                    <li key={i} className="flex gap-2.5">
+                      <span className="w-5 h-5 rounded-full bg-primary text-white flex items-center justify-center text-[10px] shrink-0 font-bold">{i + 1}</span>
+                      {step}
+                    </li>
+                  ))}
+                </ol>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-1.5"><HelpCircle className="w-4 h-4 text-gray-400" /> Glosario para biólogos</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <dl className="text-xs space-y-3">
+                  {[
+                    { term: 'FASTA', def: 'Formato de secuencia: cabecera (>) + cadena de aminoácidos.' },
+                    { term: 'pLDDT', def: 'Confianza local (0-100). >70 = fiable. Azul = alta, naranja = baja.' },
+                    { term: 'PAE', def: 'Mapa de error entre residuos. Bloques azules = dominios definidos.' },
+                    { term: 'PDB', def: 'Fichero con coordenadas 3D atómicas de la estructura.' },
+                  ].map((item) => (
+                    <div key={item.term}>
+                      <dt className="font-semibold text-secondary">{item.term}</dt>
+                      <dd className="text-gray-500 mt-0.5">{item.def}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </CardContent>
+            </Card>
+
+            {!expertMode && (
+              <Card className="border-blue-100 bg-blue-50/50">
+                <CardContent className="p-4 flex items-start gap-2.5">
+                  <Info className="w-4 h-4 text-blue-500 mt-0.5 shrink-0" />
+                  <p className="text-xs text-blue-700 leading-relaxed">
+                    Modo Novato: 1 <SciTooltip term="GPU A100">GPU A100</SciTooltip>, 8 CPUs, 32 GB RAM.
+                    Activa modo Experto para configurar recursos.
+                  </p>
+                </CardContent>
+              </Card>
+            )}
+          </div>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+//  SECTION: RADAR (Job Monitor)
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+function RadarSection({ historyEntries, refreshHistory, selectedJobId, setSelectedJobId, openInVisor }: {
+  historyEntries: HistoryEntry[];
+  refreshHistory: () => void;
+  selectedJobId: string | null;
+  setSelectedJobId: (id: string | null) => void;
+  openInVisor: (id: string) => void;
+}) {
+  const activeAndRecent = historyEntries.slice(0, 10);
+  const viewing = selectedJobId || activeAndRecent[0]?.job_id;
+
+  return (
+    <div className="p-6 h-full flex flex-col animate-slide-up">
+      <div className="mb-4">
+        <h2 className="text-xl font-bold text-secondary">Radar — Monitor de trabajos</h2>
+        <p className="text-sm text-gray-500 mt-1">Seguimiento en tiempo real: estados <SciTooltip term="Slurm">Slurm</SciTooltip> y métricas de ejecución</p>
+      </div>
+
+      {activeAndRecent.length === 0 ? (
+        <div className="flex-1 flex items-center justify-center">
+          <div className="text-center">
+            <div className="w-16 h-16 rounded-2xl bg-gray-100 flex items-center justify-center mx-auto mb-4">
+              <Radar className="w-8 h-8 text-gray-300" />
+            </div>
+            <p className="font-medium text-gray-500">Sin trabajos activos</p>
+            <p className="text-sm text-gray-400 mt-1">Envía una predicción desde Ingesta para empezar</p>
+          </div>
+        </div>
+      ) : (
+        <div className="flex-1 grid lg:grid-cols-3 gap-4 min-h-0">
+          <div className="space-y-2 overflow-auto lg:pr-2">
+            <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-2">Trabajos ({activeAndRecent.length})</p>
+            {activeAndRecent.map((entry) => (
+              <button
+                key={entry.job_id}
+                onClick={() => setSelectedJobId(entry.job_id)}
+                className={`w-full text-left p-3 rounded-xl border transition-all text-sm ${
+                  viewing === entry.job_id ? 'border-primary/40 bg-primary/5 shadow-sm' : 'border-gray-200 bg-white hover:border-gray-300 hover:shadow-sm'
+                }`}
+              >
+                <div className="flex items-center gap-2 mb-1">
+                  <StatusIcon status={entry.status} />
+                  <span className="font-medium text-secondary truncate flex-1">{entry.protein_name || entry.fasta_filename}</span>
+                  <StatusBadge status={entry.status} />
+                </div>
+                <p className="text-[11px] text-gray-400 font-mono truncate">{entry.job_id}</p>
+              </button>
+            ))}
+          </div>
+
+          {viewing && <JobDetailPanel jobId={viewing} openInVisor={openInVisor} refreshHistory={refreshHistory} />}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function JobDetailPanel({ jobId, openInVisor, refreshHistory }: { jobId: string; openInVisor: (id: string) => void; refreshHistory: () => void }) {
+  const { data } = useQuery({
+    queryKey: ['job-status', jobId],
+    queryFn: () => getJobStatus(jobId),
+    refetchInterval: (query) => {
+      const s = query.state.data?.status;
+      if (s === 'COMPLETED' || s === 'FAILED' || s === 'CANCELLED') return false;
+      return 3000;
+    },
+  });
+
+  const accountingQuery = useQuery({
+    queryKey: ['job-accounting', jobId],
+    queryFn: () => getJobAccounting(jobId),
+  });
+
+  useEffect(() => {
+    if (data) {
+      updateHistoryStatus(jobId, data.status);
+      refreshHistory();
+    }
+  }, [data?.status]);
+
+  const pipelineSteps = [
+    { label: 'Validando secuencia FASTA', icon: Beaker },
+    { label: 'Asignando nodo GPU en CESGA', icon: Cpu },
+    { label: 'Iniciando contenedor Apptainer', icon: HardDrive },
+    { label: 'Búsqueda de homólogos (MSA)', icon: Activity },
+    { label: 'Ejecutando AlphaFold2', icon: Sparkles },
+    { label: 'Plegando estructura 3D', icon: RotateCw },
+    { label: 'Calculando métricas de confianza', icon: Gauge },
+    { label: 'Generando ficheros PDB/mmCIF', icon: FileDown },
+  ];
+
+  const getActiveStep = () => {
+    if (!data) return 0;
+    if (data.status === 'PENDING') return 1;
+    if (data.status === 'RUNNING') {
+      const started = data.started_at ? new Date(data.started_at).getTime() : Date.now();
+      const elapsed = (Date.now() - started) / 1000;
+      return Math.min(Math.floor(elapsed / 1.5) + 3, 7);
+    }
+    if (data.status === 'COMPLETED') return pipelineSteps.length;
+    return 0;
+  };
+  const activeStep = getActiveStep();
+
+  const stageMap: Record<string, { label: string; progress: number; color: string }> = {
+    PENDING: { label: 'En cola — esperando recursos del supercomputador', progress: 15, color: 'bg-amber-500' },
+    RUNNING: { label: 'Ejecutando en nodo GPU NVIDIA A100', progress: 55 + Math.min(activeStep * 3, 30), color: 'bg-primary' },
+    COMPLETED: { label: 'Predicción completada con éxito', progress: 100, color: 'bg-green-500' },
+    FAILED: { label: 'Error en la predicción', progress: 100, color: 'bg-red-500' },
+  };
+  const stage = data ? (stageMap[data.status] || stageMap.PENDING) : stageMap.PENDING;
+
+  return (
+    <div className="lg:col-span-2 flex flex-col gap-4 overflow-auto">
+      <Card>
+        <CardContent className="p-5">
+          <div className="flex items-center gap-3 mb-4">
+            <StatusIcon status={data?.status || 'PENDING'} size="lg" />
+            <div className="flex-1 min-w-0">
+              <h3 className="font-bold text-secondary text-base">{stage.label}</h3>
+              <p className="text-xs text-gray-400 font-mono truncate mt-0.5">{jobId}</p>
+            </div>
+            {data?.status === 'COMPLETED' && (
+              <Button variant="success" onClick={() => openInVisor(jobId)}>
+                <Eye className="w-4 h-4" /> Abrir en Visor
+              </Button>
+            )}
+          </div>
+
+          <Progress value={stage.progress} indicatorClassName={stage.color} className="h-3" />
+
+          {data?.status === 'PENDING' && (
+            <div className="mt-4 p-3 bg-amber-50 border border-amber-200 rounded-lg flex items-start gap-3">
+              <Hourglass className="w-5 h-5 text-amber-500 shrink-0 animate-pulse" />
+              <div>
+                <p className="text-sm font-medium text-amber-800">Tu trabajo está en la cola</p>
+                <p className="text-xs text-amber-600 mt-0.5">
+                  <SciTooltip term="Slurm">Slurm</SciTooltip> asignará un nodo con <SciTooltip term="GPU A100">GPU A100</SciTooltip> cuando haya recursos disponibles.
+                  Gestiona la espera con gracia — los supercomputadores atienden por prioridad.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {data && (
+            <div className="grid grid-cols-3 gap-3 mt-4">
+              <div className="p-2.5 bg-gray-50 rounded-lg text-center">
+                <p className="text-[10px] text-gray-400 uppercase font-medium">Recursos</p>
+                <p className="text-sm font-bold text-secondary mt-0.5">{data.gpus} GPU · {data.cpus} CPU</p>
+              </div>
+              <div className="p-2.5 bg-gray-50 rounded-lg text-center">
+                <p className="text-[10px] text-gray-400 uppercase font-medium">Memoria</p>
+                <p className="text-sm font-bold text-secondary mt-0.5">{data.memory_gb} GB</p>
+              </div>
+              <div className="p-2.5 bg-gray-50 rounded-lg text-center">
+                <p className="text-[10px] text-gray-400 uppercase font-medium">Enviado</p>
+                <p className="text-sm font-bold text-secondary mt-0.5">{new Date(data.created_at).toLocaleTimeString('es-ES')}</p>
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <div className="grid sm:grid-cols-2 gap-4">
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="flex items-center gap-1.5">
+              <CircleDot className="w-4 h-4 text-primary" />
+              Pipeline de ejecución
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-2">
+              {pipelineSteps.map((step, i) => {
+                const done = i < activeStep;
+                const current = i === activeStep && data?.status !== 'COMPLETED';
+                const StepIcon = step.icon;
+                return (
+                  <div key={i} className={`flex items-center gap-2.5 text-xs py-1 transition-colors ${
+                    done ? 'text-green-600' : current ? 'text-primary font-medium' : 'text-gray-300'
+                  }`}>
+                    {done ? <CheckCircle2 className="w-4 h-4 shrink-0" /> :
+                     current ? <Loader2 className="w-4 h-4 animate-spin shrink-0" /> :
+                     <StepIcon className="w-4 h-4 shrink-0" />}
+                    {step.label}
+                  </div>
+                );
+              })}
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="bg-[#0d1117] border-gray-800">
+          <CardContent className="p-4">
+            <div className="flex items-center gap-2 mb-3">
+              <Terminal className="w-3.5 h-3.5 text-gray-500" />
+              <span className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider">Slurm Output</span>
+            </div>
+            <div className="font-mono text-[11px] leading-relaxed text-green-400 overflow-auto max-h-56">
+              {accountingQuery.data?.logs ? (
+                <pre className="whitespace-pre-wrap">{accountingQuery.data.logs}</pre>
+              ) : (
+                <>
+                  <p className="text-gray-600">$ squeue --job {jobId}</p>
+                  <p><span className="text-blue-400">[{new Date().toISOString().slice(0, 19)}]</span> Job submitted to FinisTerrae III</p>
+                  <p><span className="text-blue-400">[INFO]</span> Partition: gpu-a100 | QOS: normal</p>
+                  {data?.status !== 'PENDING' && <>
+                    <p><span className="text-blue-400">[INFO]</span> Initializing Apptainer container...</p>
+                    <p><span className="text-blue-400">[INFO]</span> AlphaFold2 v2.3.1 loaded</p>
+                    <p><span className="text-yellow-400">[DEBUG]</span> Device 0: NVIDIA A100-SXM4 {data?.memory_gb || 32}GB</p>
+                    <p><span className="text-yellow-400">[DEBUG]</span> Memory allocated: {(data?.memory_gb || 32) * 1024}MB</p>
+                  </>}
+                  {data?.status === 'RUNNING' && <>
+                    <p><span className="text-cyan-400">[MSA]</span> Searching UniRef90 + BFD databases...</p>
+                    <p><span className="text-cyan-400">[FOLD]</span> Running structure prediction...</p>
+                  </>}
+                  {data?.status === 'COMPLETED' && <>
+                    <p><span className="text-green-400">[OK]</span> Prediction completed successfully</p>
+                    <p><span className="text-green-400">[OK]</span> PDB and mmCIF files generated</p>
+                  </>}
+                  <p className="text-gray-600 animate-pulse mt-1">_</p>
+                </>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {accountingQuery.data && (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="flex items-center gap-1.5">
+              <Gauge className="w-4 h-4 text-primary" />
+              <SciTooltip term="HPC">Contabilidad HPC</SciTooltip>
+            </CardTitle>
+            <CardDescription>Recursos consumidos en el supercomputador CESGA</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {[
+                { label: 'CPU hours', val: accountingQuery.data.accounting.cpu_hours.toFixed(4), icon: Cpu, bg: 'bg-blue-50', text: 'text-blue-700', accent: 'text-blue-500' },
+                { label: 'GPU hours', val: accountingQuery.data.accounting.gpu_hours.toFixed(4), icon: Gauge, bg: 'bg-purple-50', text: 'text-purple-700', accent: 'text-purple-500' },
+                { label: 'Memoria GB h', val: accountingQuery.data.accounting.memory_gb_hours.toFixed(3), icon: HardDrive, bg: 'bg-emerald-50', text: 'text-emerald-700', accent: 'text-emerald-500' },
+                { label: 'Wall time', val: `${accountingQuery.data.accounting.total_wall_time_seconds}s`, icon: Clock, bg: 'bg-amber-50', text: 'text-amber-700', accent: 'text-amber-500' },
+              ].map((m) => (
+                <div key={m.label} className={`p-3 ${m.bg} rounded-xl text-center`}>
+                  <m.icon className={`w-4 h-4 ${m.accent} mx-auto mb-1.5`} />
+                  <p className={`text-base font-bold ${m.text}`}>{m.val}</p>
+                  <p className={`text-[10px] ${m.accent} font-medium`}>{m.label}</p>
+                </div>
+              ))}
+            </div>
+            <div className="mt-3 grid grid-cols-3 gap-3">
+              {[
+                { label: 'CPU', value: accountingQuery.data.accounting.cpu_efficiency_percent },
+                { label: 'GPU', value: accountingQuery.data.accounting.gpu_efficiency_percent },
+                { label: 'Memoria', value: accountingQuery.data.accounting.memory_efficiency_percent },
+              ].map((m) => (
+                <div key={m.label}>
+                  <div className="flex justify-between text-[10px] mb-1">
+                    <span className="text-gray-500">{m.label}</span>
+                    <span className="font-medium text-secondary">{m.value.toFixed(0)}%</span>
+                  </div>
+                  <Progress value={m.value} className="h-1.5" />
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+//  SECTION: VISOR
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+function VisorSection({ viewingJob, historyEntries, openInVisor }: {
+  viewingJob: ViewingJob | null;
+  historyEntries: HistoryEntry[];
+  openInVisor: (id: string) => void;
+}) {
+  const completedJobs = historyEntries.filter(h => h.status === 'COMPLETED');
+  const [demoProtein, setDemoProtein] = useState<'1UBQ' | '1CRN' | '4HHB'>('1UBQ');
+  const [demoStyle, setDemoStyle] = useState<'spectrum' | 'chain'>('spectrum');
+
+  const demoProteins = [
+    { id: '1UBQ' as const, name: 'Ubiquitina', organism: 'Homo sapiens', residues: 76, desc: 'Reguladora presente en todos los tejidos eucariotas' },
+    { id: '1CRN' as const, name: 'Crambin', organism: 'Crambe hispanica', residues: 46, desc: 'Proteina vegetal, modelo clasico en cristalografia' },
+    { id: '4HHB' as const, name: 'Hemoglobina', organism: 'Homo sapiens', residues: 574, desc: 'Transporta oxigeno — estructura tetramerica' },
+  ];
+  const currentDemo = demoProteins.find(d => d.id === demoProtein)!;
+
+  if (!viewingJob || !viewingJob.outputs) {
+    return (
+      <div className="p-6 animate-slide-up">
+        <div className="mb-5">
+          <h2 className="text-xl font-bold text-secondary">Visor de resultados</h2>
+          <p className="text-sm text-gray-500 mt-1">Explora estructuras 3D interactivas — demo con proteinas reales de <SciTooltip term="PDB">RCSB PDB</SciTooltip></p>
+        </div>
+
+        <div className="grid lg:grid-cols-3 gap-4">
+          <div className="lg:col-span-2">
+            <Card>
+              <CardHeader>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <CardTitle className="flex items-center gap-2">
+                      <FlaskConical className="w-4 h-4 text-primary" />
+                      {currentDemo.name}
+                      <Badge variant="info">PDB:{demoProtein}</Badge>
+                    </CardTitle>
+                    <CardDescription className="mt-1">{currentDemo.organism} | {currentDemo.residues} residuos | {currentDemo.desc}</CardDescription>
+                  </div>
+                  <div className="flex gap-1">
+                    <Button variant={demoStyle === 'spectrum' ? 'default' : 'ghost'} size="sm" onClick={() => setDemoStyle('spectrum')}>Arcoiris</Button>
+                    <Button variant={demoStyle === 'chain' ? 'default' : 'ghost'} size="sm" onClick={() => setDemoStyle('chain')}>Cadenas</Button>
+                  </div>
+                </div>
+              </CardHeader>
+              <CardContent>
+                <MolViewer pdbId={demoProtein} style={demoStyle} height={420} />
+                <div className="flex items-center gap-2 mt-3 justify-center">
+                  {demoProteins.map((dp) => (
+                    <Button key={dp.id} variant={demoProtein === dp.id ? 'default' : 'secondary'} size="sm"
+                      onClick={() => setDemoProtein(dp.id)}>
+                      {dp.name}
+                    </Button>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+
+          <div className="space-y-4">
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-1.5"><HelpCircle className="w-4 h-4 text-gray-400" /> Leyenda <SciTooltip term="pLDDT">pLDDT</SciTooltip></CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="space-y-2.5">
+                  {[
+                    { color: '#0053d6', label: 'Muy alta (>90)', desc: 'Estructura definida con alta fiabilidad' },
+                    { color: '#65cbf3', label: 'Alta (70-90)', desc: 'Pliegue general es correcto' },
+                    { color: '#ffdb13', label: 'Media (50-70)', desc: 'Baja confianza, posible desorden' },
+                    { color: '#ff7d45', label: 'Baja (<50)', desc: 'Region desordenada o no predicible' },
+                  ].map((item) => (
+                    <div key={item.color} className="flex items-start gap-2.5">
+                      <span className="w-3 h-3 rounded-sm shrink-0 mt-0.5 shadow-sm" style={{ backgroundColor: item.color }} />
+                      <div>
+                        <p className="text-xs font-medium text-secondary">{item.label}</p>
+                        <p className="text-[10px] text-gray-400 leading-tight">{item.desc}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="bg-gradient-to-br from-indigo-50 to-blue-50 border-indigo-200/50">
+              <CardContent className="p-4">
+                <h4 className="text-xs font-semibold text-indigo-700 mb-2.5 flex items-center gap-1.5">
+                  <Eye className="w-3.5 h-3.5" /> Controles del visor
+                </h4>
+                <ul className="text-xs text-gray-600 space-y-2">
+                  {[
+                    'Arrastra para rotar la molecula',
+                    'Scroll para hacer zoom',
+                    'Click derecho + arrastrar para mover',
+                    'Las estructuras giran automaticamente',
+                  ].map((tip, i) => (
+                    <li key={i} className="flex items-start gap-2">
+                      <span className="w-1 h-1 rounded-full bg-indigo-400 mt-1.5 shrink-0" />
+                      {tip}
+                    </li>
+                  ))}
+                </ul>
+              </CardContent>
+            </Card>
+
+            {completedJobs.length > 0 && (
+              <Card>
+                <CardHeader className="pb-1">
+                  <CardTitle>Resultados listos</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-1.5">
+                    {completedJobs.map((job) => (
+                      <button key={job.job_id} onClick={() => openInVisor(job.job_id)}
+                        className="w-full flex items-center gap-2 p-2.5 rounded-lg bg-green-50 text-left hover:bg-green-100 transition-colors">
+                        <CheckCircle2 className="w-4 h-4 text-green-500 shrink-0" />
+                        <div className="flex-1 min-w-0">
+                          <p className="text-xs font-medium text-secondary truncate">{job.protein_name || job.fasta_filename}</p>
+                        </div>
+                        <ArrowRight className="w-3 h-3 text-green-400" />
+                      </button>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const o = viewingJob.outputs;
+  const a = viewingJob.accounting;
+  const conf = o.structural_data.confidence;
+  const bio = o.biological_data;
+  const meta = o.protein_metadata;
+  const total = Object.values(conf.plddt_histogram).reduce((s: number, v: number) => s + v, 0);
+
+  const downloadFile = (content: string, name: string) => {
+    const blob = new Blob([content], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const el = document.createElement('a');
+    el.href = url; el.download = name; el.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="p-6 space-y-4 animate-slide-up">
+      {meta && (
+        <Card className="bg-gradient-to-r from-blue-50 via-white to-indigo-50 border-blue-200/60">
+          <CardContent className="p-5 flex items-start justify-between gap-4">
+            <div>
+              <div className="flex items-center gap-2 mb-1">
+                <Badge variant={meta.data_source === 'precomputed_database' ? 'info' : 'purple'}>
+                  {meta.data_source === 'precomputed_database' ? 'Datos reales' : 'Sintetico'}
+                </Badge>
+                <Badge variant="muted">{meta.data_source}</Badge>
+              </div>
+              <h2 className="text-xl font-bold text-secondary">{meta.protein_name}</h2>
+              <p className="text-sm text-gray-500 italic">{meta.organism}</p>
+              <p className="text-xs text-gray-400 mt-1 max-w-lg">{meta.description}</p>
+              <div className="flex gap-2 mt-3">
+                <Button variant="outline" size="sm" asChild>
+                  <a href={`https://www.uniprot.org/uniprot/${meta.uniprot_id}`} target="_blank" rel="noopener noreferrer">
+                    UniProt: {meta.uniprot_id} <ExternalLink className="w-3 h-3" />
+                  </a>
+                </Button>
+                <Button variant="outline" size="sm" asChild>
+                  <a href={`https://www.rcsb.org/structure/${meta.pdb_id}`} target="_blank" rel="noopener noreferrer">
+                    PDB: {meta.pdb_id} <ExternalLink className="w-3 h-3" />
+                  </a>
+                </Button>
+              </div>
+            </div>
+            <div className="shrink-0 text-right">
+              <div className="w-16 h-16 rounded-2xl flex items-center justify-center text-white font-bold text-xl shadow-lg"
+                style={{ backgroundColor: getPlddtColor(conf.plddt_mean) }}>
+                {conf.plddt_mean.toFixed(0)}
+              </div>
+              <p className="text-[10px] text-gray-400 mt-1">pLDDT medio</p>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      <div className="grid lg:grid-cols-3 gap-4">
+        <div className="lg:col-span-2">
+          <Card>
+            <CardHeader>
+              <div className="flex items-center justify-between">
+                <CardTitle className="flex items-center gap-2">
+                  <Eye className="w-4 h-4 text-primary" />
+                  Estructura 3D — coloreada por <SciTooltip term="pLDDT">pLDDT</SciTooltip>
+                </CardTitle>
+                <div className="flex gap-1.5">
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button variant="secondary" size="sm" onClick={() => downloadFile(o.structural_data.pdb_file, `${viewingJob.jobId}.pdb`)}>
+                        <Download className="w-3.5 h-3.5" /> PDB
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>Descargar coordenadas en formato PDB</TooltipContent>
+                  </Tooltip>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button variant="secondary" size="sm" onClick={() => downloadFile(o.structural_data.cif_file, `${viewingJob.jobId}.cif`)}>
+                        <Download className="w-3.5 h-3.5" /> mmCIF
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>Descargar en formato mmCIF (mas moderno)</TooltipContent>
+                  </Tooltip>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent>
+              <MolViewer pdbData={o.structural_data.pdb_file} plddtPerResidue={conf.plddt_per_residue} />
+              <div className="flex items-center gap-5 mt-3 justify-center text-xs text-gray-500">
+                {[
+                  { color: '#0053d6', label: 'Muy alta (>90)' },
+                  { color: '#65cbf3', label: 'Alta (70-90)' },
+                  { color: '#ffdb13', label: 'Media (50-70)' },
+                  { color: '#ff7d45', label: 'Baja (<50)' },
+                ].map((l) => (
+                  <span key={l.color} className="flex items-center gap-1.5">
+                    <span className="w-3 h-3 rounded-sm shadow-sm" style={{ backgroundColor: l.color }} />
+                    {l.label}
+                  </span>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
+        <div className="space-y-4">
+          <Card>
+            <CardHeader className="pb-1">
+              <CardTitle>Confianza del modelo</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="flex items-center gap-3 mb-4">
+                <div className="w-14 h-14 rounded-2xl flex items-center justify-center text-white font-bold text-lg shadow-lg"
+                  style={{ backgroundColor: getPlddtColor(conf.plddt_mean) }}>
+                  {conf.plddt_mean.toFixed(0)}
+                </div>
+                <div>
+                  <p className="text-sm font-bold text-secondary"><SciTooltip term="pLDDT">pLDDT</SciTooltip>: {conf.plddt_mean.toFixed(1)}</p>
+                  <p className="text-xs text-gray-400"><SciTooltip term="PAE">PAE</SciTooltip> medio: {conf.mean_pae.toFixed(1)} A</p>
+                </div>
+              </div>
+              {([
+                { key: 'very_high' as const, label: '>90', color: '#0053d6' },
+                { key: 'high' as const, label: '70-90', color: '#65cbf3' },
+                { key: 'medium' as const, label: '50-70', color: '#ffdb13' },
+                { key: 'low' as const, label: '<50', color: '#ff7d45' },
+              ]).map((r) => {
+                const count = conf.plddt_histogram[r.key];
+                const pct = total > 0 ? (count / total) * 100 : 0;
+                return (
+                  <div key={r.key} className="mb-2.5">
+                    <div className="flex justify-between text-[10px] mb-0.5">
+                      <span className="flex items-center gap-1.5">
+                        <span className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: r.color }} />
+                        {r.label}
+                      </span>
+                      <span className="font-medium text-secondary">{count} ({pct.toFixed(0)}%)</span>
+                    </div>
+                    <div className="w-full bg-gray-100 rounded-full h-2">
+                      <div className="h-full rounded-full transition-all duration-500" style={{ width: `${pct}%`, backgroundColor: r.color }} />
+                    </div>
+                  </div>
+                );
+              })}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-1">
+              <CardTitle className="flex items-center gap-1.5">
+                <Activity className="w-4 h-4 text-primary" />
+                Salud de la proteina
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-3">
+                <MetricRow icon={Droplets} label="Solubilidad" value={`${bio.solubility_score.toFixed(0)}/100`} sub={bio.solubility_prediction}
+                  color={bio.solubility_score > 50 ? 'green' : bio.solubility_score > 30 ? 'yellow' : 'red'} />
+                <MetricRow icon={Activity} label="Estabilidad" value={bio.instability_index.toFixed(1)} sub={bio.stability_status}
+                  color={bio.instability_index < 40 ? 'green' : bio.instability_index < 60 ? 'yellow' : 'red'} />
+                <MetricRow icon={AlertTriangle} label="Toxicidad"
+                  value={bio.toxicity_alerts.length > 0 ? `${bio.toxicity_alerts.length} alerta${bio.toxicity_alerts.length > 1 ? 's' : ''}` : 'Sin alertas'}
+                  color={bio.toxicity_alerts.length > 0 ? 'yellow' : 'green'} />
+                <MetricRow icon={Shield} label="Alergenicidad"
+                  value={bio.allergenicity_alerts.length > 0 ? `${bio.allergenicity_alerts.length} alerta${bio.allergenicity_alerts.length > 1 ? 's' : ''}` : 'Sin alertas'}
+                  color={bio.allergenicity_alerts.length > 0 ? 'red' : 'green'} />
+              </div>
+
+              <div className="mt-4 pt-3 border-t border-gray-100">
+                <p className="text-[10px] text-gray-400 uppercase font-medium mb-1.5">Estructura secundaria</p>
+                <div className="flex gap-0.5 h-3 rounded-full overflow-hidden">
+                  <div className="bg-red-500 rounded-l-full" style={{ width: `${bio.secondary_structure_prediction.helix_percent}%` }}
+                    title={`Helice: ${bio.secondary_structure_prediction.helix_percent.toFixed(1)}%`} />
+                  <div className="bg-blue-500" style={{ width: `${bio.secondary_structure_prediction.strand_percent}%` }}
+                    title={`Lamina: ${bio.secondary_structure_prediction.strand_percent.toFixed(1)}%`} />
+                  <div className="bg-gray-300 rounded-r-full" style={{ width: `${bio.secondary_structure_prediction.coil_percent}%` }}
+                    title={`Coil: ${bio.secondary_structure_prediction.coil_percent.toFixed(1)}%`} />
+                </div>
+                <div className="flex justify-between mt-1.5 text-[10px] text-gray-400">
+                  <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-red-500" />Helice {bio.secondary_structure_prediction.helix_percent.toFixed(0)}%</span>
+                  <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-blue-500" />Lamina {bio.secondary_structure_prediction.strand_percent.toFixed(0)}%</span>
+                  <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-gray-300" />Coil {bio.secondary_structure_prediction.coil_percent.toFixed(0)}%</span>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          {a && (
+            <Card>
+              <CardHeader className="pb-1">
+                <CardTitle className="flex items-center gap-1.5"><SciTooltip term="HPC">Coste HPC</SciTooltip></CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="p-2.5 bg-blue-50 rounded-xl text-center">
+                    <p className="text-sm font-bold text-blue-700">{a.accounting.cpu_hours.toFixed(4)}</p>
+                    <p className="text-[10px] text-blue-500 font-medium">CPU h</p>
+                  </div>
+                  <div className="p-2.5 bg-purple-50 rounded-xl text-center">
+                    <p className="text-sm font-bold text-purple-700">{a.accounting.gpu_hours.toFixed(4)}</p>
+                    <p className="text-[10px] text-purple-500 font-medium">GPU h</p>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      </div>
+
+      <div className="grid lg:grid-cols-2 gap-4">
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-1.5">
+              <Activity className="w-4 h-4 text-primary" />
+              <SciTooltip term="pLDDT">pLDDT</SciTooltip> por residuo
+            </CardTitle>
+            <CardDescription>Confianza local de cada aminoacido — puntos sobre 70 son fiables</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <PlddtChart plddtPerResidue={conf.plddt_per_residue} />
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-1.5">
+              <Gauge className="w-4 h-4 text-primary" />
+              <SciTooltip term="PAE">PAE</SciTooltip> — Error de alineacion predicho
+            </CardTitle>
+            <CardDescription>Bloques azules = dominios definidos. Colores calidos = flexibilidad entre dominios.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <PaeHeatmap paeMatrix={conf.pae_matrix} />
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+//  SECTION: CATALOG
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+function CatalogSection({ search, setSearch, category, setCategory, onSelectProtein }: {
+  search: string; setSearch: (s: string) => void;
+  category: string; setCategory: (c: string) => void;
+  onSelectProtein: (fasta: string, name: string) => void;
+}) {
+  const categories = ['all', 'enzyme', 'transport', 'signaling', 'immune', 'hormone', 'reporter', 'structural', 'oncology', 'dna-replication'];
+
+  const proteinsQuery = useQuery({
+    queryKey: ['proteins', category, search],
+    queryFn: () => getProteins({ category: category === 'all' ? undefined : category, search: search || undefined }),
+  });
+
+  const loadProtein = async (proteinId: string) => {
+    try {
+      const detail = await getProteinDetail(proteinId);
+      onSelectProtein(detail.fasta_ready, detail.protein_name);
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  return (
+    <div className="p-6 animate-slide-up">
+      <div className="mb-5">
+        <h2 className="text-xl font-bold text-secondary">Catálogo de proteinas</h2>
+        <p className="text-sm text-gray-500 mt-1">22 proteinas con metadata real (UniProt, PDB) — click para cargar en Ingesta</p>
+      </div>
+
+      <div className="flex gap-3 mb-5">
+        <input type="text" placeholder="Buscar proteina..." value={search} onChange={(e) => setSearch(e.target.value)}
+          className="flex-1 px-4 py-2.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary bg-white shadow-sm" />
+        <select value={category} onChange={(e) => setCategory(e.target.value)}
+          className="px-4 py-2.5 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-primary/30 shadow-sm">
+          <option value="all">Todas las categorias</option>
+          {categories.slice(1).map(c => <option key={c} value={c}>{getCategoryLabel(c)}</option>)}
+        </select>
+      </div>
+
+      {proteinsQuery.isLoading && (
+        <div className="text-center py-16">
+          <Loader2 className="w-8 h-8 animate-spin text-primary mx-auto" />
+          <p className="text-gray-500 text-sm mt-4 font-medium">Cargando catalogo...</p>
+          <p className="text-xs text-gray-400 mt-1">El servidor puede tardar ~30s en despertar (cold-start)</p>
+        </div>
+      )}
+
+      {proteinsQuery.data && (
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {proteinsQuery.data.map((p: any) => (
+            <Card key={p.protein_id} className="hover:border-primary/30 hover:shadow-md transition-all cursor-pointer group"
+              onClick={() => loadProtein(p.protein_id)}>
+              <CardContent className="p-4">
+                <div className="flex items-start justify-between mb-2">
+                  <span className="text-xl">{getCategoryIcon(p.category)}</span>
+                  <Badge variant="muted">{p.length} aa</Badge>
+                </div>
+                <h3 className="font-semibold text-sm text-secondary group-hover:text-primary transition-colors">{p.protein_name}</h3>
+                <p className="text-xs text-gray-400 italic">{p.organism}</p>
+                <p className="text-xs text-gray-400 mt-1.5 line-clamp-2 leading-relaxed">{p.description}</p>
+                <div className="flex flex-wrap gap-1 mt-2.5">
+                  <Badge variant="info" className="text-[10px]">{p.uniprot_id}</Badge>
+                  <Badge variant="success" className="text-[10px]">PDB:{p.pdb_id}</Badge>
+                  <Badge variant="purple" className="text-[10px]">{getCategoryLabel(p.category)}</Badge>
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+//  SECTION: HISTORY
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+function HistorySection({ entries, openInVisor, goToRadar }: {
+  entries: HistoryEntry[];
+  openInVisor: (id: string) => void;
+  goToRadar: (id: string) => void;
+}) {
+  return (
+    <div className="p-6 animate-slide-up">
+      <h2 className="text-xl font-bold text-secondary mb-2">Historial de trabajos</h2>
+      <p className="text-sm text-gray-500 mb-5">Todos tus jobs enviados en esta sesion — datos almacenados localmente</p>
+
+      {entries.length === 0 ? (
+        <div className="text-center py-20">
+          <div className="w-16 h-16 rounded-2xl bg-gray-100 flex items-center justify-center mx-auto mb-4">
+            <History className="w-8 h-8 text-gray-300" />
+          </div>
+          <p className="font-medium text-gray-500">Sin historial</p>
+          <p className="text-sm text-gray-400 mt-1">Los trabajos que envies apareceran aqui</p>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {entries.map((entry) => (
+            <Card key={entry.job_id}
+              className="hover:border-primary/30 hover:shadow-md transition-all cursor-pointer"
+              onClick={() => entry.status === 'COMPLETED' ? openInVisor(entry.job_id) : goToRadar(entry.job_id)}>
+              <CardContent className="p-4 flex items-center gap-3">
+                <StatusIcon status={entry.status} />
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium text-secondary truncate">{entry.protein_name || entry.fasta_filename}</p>
+                  <p className="text-[11px] text-gray-400 font-mono truncate">{entry.job_id}</p>
+                </div>
+                <div className="text-right shrink-0">
+                  <StatusBadge status={entry.status} />
+                  <p className="text-[11px] text-gray-400 mt-1">{new Date(entry.submitted_at).toLocaleString('es-ES')}</p>
+                </div>
+                <ArrowRight className="w-4 h-4 text-gray-300 shrink-0" />
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+//  SHARED COMPONENTS
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+function StatusIcon({ status, size = 'sm' }: { status: string; size?: 'sm' | 'lg' }) {
+  const s = size === 'lg' ? 'w-8 h-8' : 'w-4 h-4';
+  if (status === 'COMPLETED') return <CheckCircle2 className={`${s} text-green-500`} />;
+  if (status === 'FAILED') return <XCircle className={`${s} text-red-500`} />;
+  if (status === 'RUNNING') return <Loader2 className={`${s} text-primary animate-spin`} />;
+  return <Clock className={`${s} text-amber-500`} />;
+}
+
+function StatusBadge({ status }: { status: string }) {
+  const map: Record<string, { label: string; variant: 'success' | 'danger' | 'info' | 'warning' }> = {
+    COMPLETED: { label: 'Completado', variant: 'success' },
+    FAILED: { label: 'Error', variant: 'danger' },
+    RUNNING: { label: 'Ejecutando', variant: 'info' },
+    PENDING: { label: 'En cola', variant: 'warning' },
+    CANCELLED: { label: 'Cancelado', variant: 'danger' },
+  };
+  const m = map[status] || { label: status, variant: 'warning' as const };
+  return <Badge variant={m.variant}>{m.label}</Badge>;
+}
+
+function MetricRow({ icon: Icon, label, value, sub, color }: { icon: any; label: string; value: string; sub?: string; color: string }) {
+  const dotColor = color === 'green' ? 'bg-green-500' : color === 'yellow' ? 'bg-amber-500' : 'bg-red-500';
+  return (
+    <div className="flex items-center gap-3 py-1">
+      <Icon className="w-4 h-4 text-gray-400 shrink-0" />
+      <div className="flex-1">
+        <p className="text-xs text-gray-600">{label}</p>
+      </div>
+      <span className={`w-2.5 h-2.5 rounded-full ${dotColor} shadow-sm`} />
+      <div className="text-right">
+        <p className="text-xs font-semibold text-secondary">{value}</p>
+        {sub && <p className="text-[10px] text-gray-400 capitalize">{sub}</p>}
+      </div>
+    </div>
+  );
+}
