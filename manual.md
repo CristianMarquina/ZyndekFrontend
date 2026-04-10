@@ -2,7 +2,7 @@
 
 **Autor:** Juneiker Rico  
 **Proyecto:** LocalFold — IMPACTHON 2026  
-**Repositorio:** https://github.com/CristianMarquina/ZyndekInfra.git
+**Repositorio:** https://github.com/CristianMarquina/ZyndekFrontend.git
 
 ---
 
@@ -33,8 +33,8 @@ git --version
 ## 1. Clonar el repositorio
 
 ```bash
-git clone https://github.com/CristianMarquina/ZyndekInfra.git
-cd ZyndekInfra
+git clone https://github.com/CristianMarquina/ZyndekFrontend.git
+cd ZyndekFrontend
 ```
 
 ---
@@ -143,7 +143,7 @@ git init
 git add .
 git commit -m "feat: LocalFold dashboard completo - IMPACTHON 2026"
 git branch -M main
-git remote add origin https://github.com/CristianMarquina/ZyndekInfra.git
+git remote add origin https://github.com/CristianMarquina/ZyndekFrontend.git
 git push -u origin main
 ```
 
@@ -175,5 +175,5 @@ git push
 
 ## Contacto
 
-**Juneiker Rico** — ZyndekInfra  
+**Juneiker Rico** — ZyndekFrontend  
 IMPACTHON 2026 · CESGA · El reto de las proteínas

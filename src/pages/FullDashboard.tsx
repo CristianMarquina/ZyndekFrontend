@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   FlaskConical, Send, Radar, Eye, BookOpen, History,
-  ToggleLeft, ToggleRight, AlertCircle, CheckCircle2, Loader2,
+  AlertCircle, CheckCircle2, Loader2,
   Info, Zap, Clock, XCircle, Cpu, ArrowRight, AlertTriangle,
   WifiOff, ChevronLeft, ChevronRight, Download, ExternalLink,
   Gauge, HardDrive, Activity, Droplets, Shield, Menu,
@@ -85,11 +85,7 @@ export default function FullDashboard() {
 
   const [fastaInput, setFastaInput] = useState('');
   const [filename, setFilename] = useState('proteina.fasta');
-  const [expertMode, setExpertMode] = useState(false);
-  const [gpus, setGpus] = useState(1);
-  const [cpus, setCpus] = useState(8);
-  const [memoryGb, setMemoryGb] = useState(32);
-  const [maxRuntime, setMaxRuntime] = useState(3600);
+  const [preset, setPreset] = useState<'fast' | 'standard' | 'precision'>('standard');
 
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const [historyEntries, setHistoryEntries] = useState<HistoryEntry[]>(getHistory());
@@ -275,11 +271,7 @@ export default function FullDashboard() {
               <IngestaSection
                 fastaInput={fastaInput} setFastaInput={setFastaInput}
                 filename={filename} setFilename={setFilename}
-                expertMode={expertMode} setExpertMode={setExpertMode}
-                gpus={gpus} setGpus={setGpus}
-                cpus={cpus} setCpus={setCpus}
-                memoryGb={memoryGb} setMemoryGb={setMemoryGb}
-                maxRuntime={maxRuntime} setMaxRuntime={setMaxRuntime}
+                preset={preset} setPreset={setPreset}
                 onSubmitted={refreshHistory}
                 goToRadar={() => setSection('radar')}
               />
@@ -329,9 +321,16 @@ export default function FullDashboard() {
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 //  SECTION: INGESTA
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-function IngestaSection({ fastaInput, setFastaInput, filename, setFilename, expertMode, setExpertMode, gpus, setGpus, cpus, setCpus, memoryGb, setMemoryGb, maxRuntime, setMaxRuntime, onSubmitted, goToRadar }: any) {
+function IngestaSection({ fastaInput, setFastaInput, filename, setFilename, preset, setPreset, onSubmitted, goToRadar }: any) {
   const validation = fastaInput.trim() ? validateFasta(fastaInput) : null;
   const samplesQuery = useQuery({ queryKey: ['protein-samples'], queryFn: getProteinSamples });
+
+  const presets = {
+    fast:      { label: 'Vista rápida', desc: 'Resultado en minutos — menor precisión', icon: Zap,      gpus: 1, cpus: 4,  memory_gb: 16, max_runtime_seconds: 1800,  color: 'amber' },
+    standard:  { label: 'Estándar',     desc: 'Balance entre velocidad y calidad',     icon: Beaker,   gpus: 1, cpus: 8,  memory_gb: 32, max_runtime_seconds: 3600,  color: 'primary' },
+    precision: { label: 'Alta precisión', desc: 'Máxima calidad — más tiempo de cómputo', icon: Sparkles, gpus: 2, cpus: 16, memory_gb: 64, max_runtime_seconds: 7200, color: 'purple' },
+  };
+  const currentPreset = presets[preset as keyof typeof presets];
 
   const submitMutation = useMutation({
     mutationFn: (data: JobSubmitRequest) => submitJob(data),
@@ -353,7 +352,8 @@ function IngestaSection({ fastaInput, setFastaInput, filename, setFilename, expe
     submitMutation.mutate({
       fasta_sequence: fastaInput.trim(),
       fasta_filename: filename,
-      gpus, cpus, memory_gb: memoryGb, max_runtime_seconds: maxRuntime,
+      gpus: currentPreset.gpus, cpus: currentPreset.cpus,
+      memory_gb: currentPreset.memory_gb, max_runtime_seconds: currentPreset.max_runtime_seconds,
     });
   };
 
@@ -410,48 +410,58 @@ function IngestaSection({ fastaInput, setFastaInput, filename, setFilename, expe
               </CardContent>
             </Card>
 
-            <div className="grid sm:grid-cols-2 gap-4">
-              <Card>
-                <CardContent className="p-4">
-                  <label className="text-xs font-semibold text-secondary block mb-1.5">Nombre del archivo</label>
-                  <input type="text" value={filename} onChange={(e) => setFilename(e.target.value)}
-                    className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary bg-gray-50/50" />
-                </CardContent>
-              </Card>
-              <Card className="flex items-center justify-between p-4">
-                <div>
-                  <p className="text-xs font-semibold text-secondary">Modo</p>
-                  <p className="text-[11px] text-gray-400 mt-0.5">{expertMode ? 'Parámetros HPC avanzados' : 'Estándar (1 GPU A100)'}</p>
-                </div>
-                <button type="button" onClick={() => setExpertMode(!expertMode)} className="flex items-center gap-1.5 p-1">
-                  {expertMode ? <ToggleRight className="w-8 h-8 text-primary" /> : <ToggleLeft className="w-8 h-8 text-gray-300" />}
-                </button>
-              </Card>
-            </div>
+            {/* Nombre archivo */}
+            <Card>
+              <CardContent className="p-4">
+                <label className="text-xs font-semibold text-secondary block mb-1.5">Nombre del archivo</label>
+                <input type="text" value={filename} onChange={(e) => setFilename(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary bg-gray-50/50" />
+              </CardContent>
+            </Card>
 
-            {expertMode && (
-              <Card>
-                <CardContent className="p-4">
-                  <p className="text-xs font-semibold text-secondary mb-3 flex items-center gap-1.5">
-                    <SciTooltip term="HPC">Recursos HPC</SciTooltip>
-                  </p>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    {[
-                      { label: 'GPUs', val: gpus, set: setGpus, min: 0, max: 4 },
-                      { label: 'CPUs', val: cpus, set: setCpus, min: 1, max: 64 },
-                      { label: 'RAM (GB)', val: memoryGb, set: setMemoryGb, min: 1, max: 256 },
-                      { label: 'Tiempo (s)', val: maxRuntime, set: setMaxRuntime, min: 60, max: 86400 },
-                    ].map((p) => (
-                      <div key={p.label}>
-                        <label className="text-[11px] text-gray-500 block mb-1">{p.label}</label>
-                        <input type="number" min={p.min} max={p.max} value={p.val} onChange={(e) => p.set(Number(e.target.value))}
-                          className="w-full px-3 py-1.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 bg-gray-50/50" />
-                      </div>
-                    ))}
-                  </div>
-                </CardContent>
-              </Card>
-            )}
+            {/* Presets: Vista rápida / Estándar / Alta precisión */}
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="flex items-center gap-2">
+                  <Gauge className="w-4 h-4 text-primary" />
+                  Modo de predicción
+                </CardTitle>
+                <CardDescription>Elige la calidad según tus necesidades — no necesitas configurar nada más</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="grid grid-cols-3 gap-3">
+                  {(Object.entries(presets) as [string, typeof presets.fast][]).map(([key, p]) => {
+                    const isSelected = preset === key;
+                    const PresetIcon = p.icon;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setPreset(key as any)}
+                        className={`relative p-4 rounded-xl border-2 text-left transition-all ${
+                          isSelected
+                            ? 'border-primary bg-primary/5 shadow-md shadow-primary/10'
+                            : 'border-gray-200 bg-white hover:border-gray-300 hover:shadow-sm'
+                        }`}
+                      >
+                        {isSelected && (
+                          <span className="absolute top-2 right-2">
+                            <CheckCircle2 className="w-4 h-4 text-primary" />
+                          </span>
+                        )}
+                        <PresetIcon className={`w-6 h-6 mb-2 ${isSelected ? 'text-primary' : 'text-gray-400'}`} />
+                        <p className={`text-sm font-semibold ${isSelected ? 'text-primary' : 'text-secondary'}`}>{p.label}</p>
+                        <p className="text-[11px] text-gray-400 mt-1 leading-snug">{p.desc}</p>
+                        <div className="mt-3 pt-2 border-t border-gray-100 space-y-0.5">
+                          <p className="text-[10px] text-gray-400"><span className="font-medium text-gray-500">{p.gpus}</span> GPU · <span className="font-medium text-gray-500">{p.cpus}</span> CPUs</p>
+                          <p className="text-[10px] text-gray-400"><span className="font-medium text-gray-500">{p.memory_gb}</span> GB RAM · <span className="font-medium text-gray-500">{Math.round(p.max_runtime_seconds / 60)}</span> min máx</p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </CardContent>
+            </Card>
 
             {submitMutation.isError && (
               <Card className="border-red-200 bg-red-50">
@@ -529,17 +539,15 @@ function IngestaSection({ fastaInput, setFastaInput, filename, setFilename, expe
               </CardContent>
             </Card>
 
-            {!expertMode && (
-              <Card className="border-blue-100 bg-blue-50/50">
-                <CardContent className="p-4 flex items-start gap-2.5">
-                  <Info className="w-4 h-4 text-blue-500 mt-0.5 shrink-0" />
-                  <p className="text-xs text-blue-700 leading-relaxed">
-                    Modo Novato: 1 <SciTooltip term="GPU A100">GPU A100</SciTooltip>, 8 CPUs, 32 GB RAM.
-                    Activa modo Experto para configurar recursos.
-                  </p>
-                </CardContent>
-              </Card>
-            )}
+            <Card className="border-blue-100 bg-blue-50/50">
+              <CardContent className="p-4 flex items-start gap-2.5">
+                <Info className="w-4 h-4 text-blue-500 mt-0.5 shrink-0" />
+                <p className="text-xs text-blue-700 leading-relaxed">
+                  Modo <strong>{currentPreset.label}</strong>: {currentPreset.gpus} <SciTooltip term="GPU A100">GPU A100</SciTooltip>, {currentPreset.cpus} CPUs, {currentPreset.memory_gb} GB RAM.
+                  Puedes cambiar el modo arriba según necesites.
+                </p>
+              </CardContent>
+            </Card>
           </div>
         </div>
       </form>
@@ -1038,6 +1046,30 @@ function VisorSection({ viewingJob, historyEntries, openInVisor }: {
                     </TooltipTrigger>
                     <TooltipContent>Descargar en formato mmCIF (mas moderno)</TooltipContent>
                   </Tooltip>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button variant="secondary" size="sm" onClick={() => downloadFile(JSON.stringify({
+                        plddt_mean: conf.plddt_mean,
+                        mean_pae: conf.mean_pae,
+                        plddt_histogram: conf.plddt_histogram,
+                        plddt_per_residue: conf.plddt_per_residue,
+                        pae_matrix: conf.pae_matrix,
+                      }, null, 2), `${viewingJob.jobId}_confidence.json`)}>
+                        <Download className="w-3.5 h-3.5" /> JSON
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>JSON con pLDDT, PAE y metricas de confianza</TooltipContent>
+                  </Tooltip>
+                  {a?.logs && (
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button variant="secondary" size="sm" onClick={() => downloadFile(a.logs, `${viewingJob.jobId}_logs.txt`)}>
+                          <Terminal className="w-3.5 h-3.5" /> Logs
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>Logs completos del supercomputador</TooltipContent>
+                    </Tooltip>
+                  )}
                 </div>
               </div>
             </CardHeader>
@@ -1099,6 +1131,39 @@ function VisorSection({ viewingJob, historyEntries, openInVisor }: {
                   </div>
                 );
               })}
+
+              {/* Avisos de baja confianza */}
+              {(() => {
+                const lowPct = total > 0 ? ((conf.plddt_histogram.low + conf.plddt_histogram.medium) / total) * 100 : 0;
+                const hasLow = conf.plddt_histogram.low > 0;
+                const hasMedium = lowPct > 30;
+                if (!hasLow && !hasMedium) return (
+                  <div className="mt-3 p-2.5 bg-green-50 border border-green-200 rounded-lg flex items-start gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-green-500 shrink-0 mt-0.5" />
+                    <p className="text-xs text-green-700">Estructura con alta confianza general. La prediccion es fiable en la mayor parte de la cadena.</p>
+                  </div>
+                );
+                return (
+                  <div className="mt-3 space-y-2">
+                    {hasLow && (
+                      <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-lg flex items-start gap-2">
+                        <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+                        <p className="text-xs text-amber-700">
+                          <strong>{conf.plddt_histogram.low} residuos</strong> tienen pLDDT &lt;50 (baja confianza). Estas regiones probablemente son desordenadas o intrinsecamente flexibles.
+                        </p>
+                      </div>
+                    )}
+                    {hasMedium && (
+                      <div className="p-2.5 bg-orange-50 border border-orange-200 rounded-lg flex items-start gap-2">
+                        <AlertCircle className="w-4 h-4 text-orange-500 shrink-0 mt-0.5" />
+                        <p className="text-xs text-orange-700">
+                          El <strong>{lowPct.toFixed(0)}%</strong> de los residuos tienen confianza media o baja. Interpreta con cuidado las regiones naranjas/amarillas del modelo 3D.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </CardContent>
           </Card>
 
