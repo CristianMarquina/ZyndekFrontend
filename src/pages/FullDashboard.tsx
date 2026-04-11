@@ -4,7 +4,7 @@ import {
   FlaskConical, Send, Radar, Eye, BookOpen, History,
   AlertCircle, CheckCircle2, Loader2,
   Info, Zap, Clock, XCircle, Cpu, ArrowRight, AlertTriangle,
-  WifiOff, Download, ExternalLink,
+  WifiOff, Download,
   Gauge, HardDrive, Activity, Droplets, Shield, Menu,
   HelpCircle, Hourglass, Terminal, Sparkles, FileDown,
   CircleDot, Beaker, RotateCw, LogOut, PanelLeftClose, PanelLeft
@@ -874,44 +874,6 @@ function JobDetailPanel({ jobId, openInVisor, refreshHistory }: { jobId: string;
             </div>
           </CardContent>
         </Card>
-      )}
-    </div>
-  );
-}
-
-
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-//  VISOR RESULT TABS (pLDDT + PAE inline)
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-function VisorResultTabs({ plddtPerResidue, paeMatrix }: { plddtPerResidue: number[]; paeMatrix: number[][] }) {
-  const [tab, setTab] = useState<'plddt' | 'pae'>('plddt');
-
-  return (
-    <div className="mt-4 border-t border-gray-100 pt-3">
-      <div className="flex items-center gap-1 mb-3">
-        <button
-          onClick={() => setTab('plddt')}
-          className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${tab === 'plddt' ? 'bg-blue-100 text-blue-700' : 'text-gray-500 hover:bg-gray-100'}`}
-        >
-          <span className="flex items-center gap-1.5">
-            <Activity className="w-3.5 h-3.5" />
-            pLDDT por residuo
-          </span>
-        </button>
-        <button
-          onClick={() => setTab('pae')}
-          className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${tab === 'pae' ? 'bg-blue-100 text-blue-700' : 'text-gray-500 hover:bg-gray-100'}`}
-        >
-          <span className="flex items-center gap-1.5">
-            <Gauge className="w-3.5 h-3.5" />
-            Matriz PAE
-          </span>
-        </button>
-      </div>
-      {tab === 'plddt' ? (
-        <PlddtChart plddtPerResidue={plddtPerResidue} />
-      ) : (
-        <PaeHeatmap paeMatrix={paeMatrix} />
       )}
     </div>
   );

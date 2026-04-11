@@ -27,11 +27,11 @@ async function fetchApi<T>(endpoint: string, options?: RequestInit): Promise<T> 
   return res.json();
 }
 
-// Jobs
+// Submit → backend → Zyndek
 export async function submitJob(data: JobSubmitRequest): Promise<JobSubmitResponse> {
-  return fetchApi<JobSubmitResponse>('/jobs/submit', {
+  return fetchApi<JobSubmitResponse>('/predict', {
     method: 'POST',
-    body: JSON.stringify(data),
+    body: JSON.stringify({ fasta_sequence: data.fasta_sequence }),
   });
 }
 
