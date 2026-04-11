@@ -4,11 +4,12 @@ import {
   FlaskConical, Send, Radar, Eye, BookOpen, History,
   AlertCircle, CheckCircle2, Loader2,
   Info, Zap, Clock, XCircle, Cpu, ArrowRight, AlertTriangle,
-  WifiOff, ChevronLeft, ChevronRight, Download, ExternalLink,
+  WifiOff, Download, ExternalLink,
   Gauge, HardDrive, Activity, Droplets, Shield, Menu,
   HelpCircle, Hourglass, Terminal, Sparkles, FileDown,
-  CircleDot, Beaker, RotateCw
+  CircleDot, Beaker, RotateCw, LogOut, PanelLeftClose, PanelLeft
 } from 'lucide-react';
+import AiChat from '../components/AiChat';
 import {
   submitJob, getProteinSamples, getProteins, getJobStatus,
   getJobOutputs, getJobAccounting, checkHealth, getProteinDetail
@@ -77,7 +78,12 @@ function SciTooltip({ term, children }: { term: string; children: React.ReactNod
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 //  MAIN DASHBOARD
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-export default function FullDashboard() {
+interface DashboardProps {
+  user: { name: string; email: string };
+  onLogout: () => void;
+}
+
+export default function FullDashboard({ user, onLogout }: DashboardProps) {
   const queryClient = useQueryClient();
   const [section, setSection] = useState<Section>('ingesta');
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -138,25 +144,25 @@ export default function FullDashboard() {
         <aside className={`
           ${mobileSidebar ? 'translate-x-0' : '-translate-x-full'}
           lg:translate-x-0 fixed lg:static z-50 h-full
-          ${sidebarOpen ? 'w-56' : 'w-[68px]'}
-          bg-white border-r border-gray-200/80 flex flex-col transition-all duration-200 shadow-sm
+          ${sidebarOpen ? 'w-52' : 'w-16'}
+          bg-white border-r border-gray-200/80 flex flex-col transition-all duration-300 ease-in-out shadow-sm
         `}>
-          <div className={`p-4 border-b border-gray-100 flex items-center ${sidebarOpen ? 'gap-3' : 'justify-center'}`}>
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-primary to-blue-700 flex items-center justify-center shadow-md shadow-primary/25">
-              <FlaskConical className="w-5 h-5 text-white" />
+          <div className={`p-3 border-b border-gray-100 flex items-center ${sidebarOpen ? 'gap-2.5 px-4' : 'justify-center'}`}>
+            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-600 to-indigo-600 flex items-center justify-center shadow-md shadow-blue-600/25 shrink-0">
+              <FlaskConical className="w-4 h-4 text-white" />
             </div>
             {sidebarOpen && (
               <div className="overflow-hidden">
-                <span className="text-base font-bold text-secondary whitespace-nowrap tracking-tight">
+                <span className="text-sm font-bold text-secondary whitespace-nowrap tracking-tight">
                   Local<span className="text-primary">Fold</span>
                 </span>
-                <p className="text-[10px] text-gray-400 -mt-0.5 tracking-wide">CESGA · FINIS TERRAE III</p>
+                <p className="text-[9px] text-gray-400 -mt-0.5 tracking-wide">CESGA · FINIS TERRAE III</p>
               </div>
             )}
           </div>
 
-          <nav className="flex-1 py-3 px-2 space-y-0.5">
-            {sidebarOpen && <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider px-3 mb-2">Navegación</p>}
+          <nav className="flex-1 py-2 px-2 space-y-0.5 overflow-auto">
+            {sidebarOpen && <p className="text-[9px] font-semibold text-gray-400 uppercase tracking-wider px-2 mb-1.5">Navegación</p>}
             {navItems.map((item) => {
               const isActive = section === item.key;
               const hasAlert = item.key === 'radar' && activeJobs.length > 0;
@@ -165,21 +171,21 @@ export default function FullDashboard() {
                   <TooltipTrigger asChild>
                     <button
                       onClick={() => { setSection(item.key); setMobileSidebar(false); }}
-                      className={`w-full flex items-center ${sidebarOpen ? 'gap-3 px-3' : 'justify-center px-0'} py-2.5 rounded-lg text-sm transition-all relative group ${
+                      className={`w-full flex items-center ${sidebarOpen ? 'gap-2.5 px-3' : 'justify-center px-0'} py-2 rounded-lg text-sm transition-all relative group ${
                         isActive
-                          ? 'bg-primary text-white shadow-md shadow-primary/20'
+                          ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-600/20'
                           : 'text-gray-500 hover:bg-gray-50 hover:text-secondary'
                       }`}
                     >
-                      <item.icon className={`w-[18px] h-[18px] shrink-0 ${isActive ? '' : 'group-hover:text-primary'}`} />
+                      <item.icon className={`w-[17px] h-[17px] shrink-0 ${isActive ? '' : 'group-hover:text-blue-600'}`} />
                       {sidebarOpen && (
                         <div className="overflow-hidden text-left">
-                          <span className="font-medium block leading-tight">{item.label}</span>
-                          {!isActive && <p className="text-[10px] opacity-50 leading-tight">{item.desc}</p>}
+                          <span className="font-medium block leading-tight text-[13px]">{item.label}</span>
+                          {!isActive && <p className="text-[9px] opacity-50 leading-tight">{item.desc}</p>}
                         </div>
                       )}
                       {hasAlert && (
-                        <span className={`absolute ${sidebarOpen ? 'right-2' : '-top-0.5 -right-0.5'} min-w-[18px] h-[18px] rounded-full bg-amber-500 text-white text-[10px] flex items-center justify-center font-bold shadow-sm`}>
+                        <span className={`absolute ${sidebarOpen ? 'right-2' : '-top-0.5 -right-0.5'} min-w-[16px] h-[16px] rounded-full bg-amber-500 text-white text-[9px] flex items-center justify-center font-bold shadow-sm`}>
                           {activeJobs.length}
                         </span>
                       )}
@@ -191,9 +197,9 @@ export default function FullDashboard() {
             })}
           </nav>
 
-          <div className="p-2 border-t border-gray-100 hidden lg:block">
+          <div className="px-2 pb-2 border-t border-gray-100 pt-2 space-y-1.5">
             {sidebarOpen && (
-              <div className="px-3 py-2 mb-2">
+              <div className="px-2 py-1.5">
                 <div className="flex items-center gap-2 text-[10px]">
                   {healthQuery.isSuccess ? (
                     <span className="flex items-center gap-1.5 text-green-600">
@@ -214,53 +220,77 @@ export default function FullDashboard() {
                 </div>
               </div>
             )}
+
+            {/* User info + logout */}
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  onClick={onLogout}
+                  className={`w-full flex items-center ${sidebarOpen ? 'gap-2.5 px-2' : 'justify-center'} py-2 rounded-lg text-gray-500 hover:bg-red-50 hover:text-red-600 transition-all text-xs group`}
+                >
+                  <div className="w-7 h-7 rounded-full bg-gradient-to-br from-blue-100 to-indigo-100 flex items-center justify-center shrink-0 text-[10px] font-bold text-blue-600 group-hover:from-red-100 group-hover:to-red-100 group-hover:text-red-600 transition-all">
+                    {user.name.charAt(0).toUpperCase()}
+                  </div>
+                  {sidebarOpen && (
+                    <div className="flex-1 text-left overflow-hidden">
+                      <p className="text-[11px] font-medium text-secondary truncate group-hover:text-red-600">{user.name}</p>
+                      <p className="text-[9px] text-gray-400 truncate">{user.email}</p>
+                    </div>
+                  )}
+                  {sidebarOpen && <LogOut className="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />}
+                </button>
+              </TooltipTrigger>
+              {!sidebarOpen && <TooltipContent side="right">Cerrar sesión</TooltipContent>}
+            </Tooltip>
+
+            {/* Collapse toggle */}
             <button
               onClick={() => setSidebarOpen(!sidebarOpen)}
-              className="w-full flex items-center justify-center gap-2 px-3 py-2 text-gray-400 hover:text-gray-600 rounded-lg hover:bg-gray-50 text-xs transition-colors"
+              className="w-full flex items-center justify-center gap-1.5 px-2 py-1.5 text-gray-400 hover:text-gray-600 rounded-lg hover:bg-gray-50 text-[10px] transition-colors hidden lg:flex"
             >
-              {sidebarOpen ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-              {sidebarOpen && 'Colapsar'}
+              {sidebarOpen ? <PanelLeftClose className="w-4 h-4" /> : <PanelLeft className="w-4 h-4" />}
+              {sidebarOpen && 'Minimizar'}
             </button>
           </div>
         </aside>
 
         {/* MAIN */}
         <div className="flex-1 flex flex-col min-w-0">
-          <header className="h-13 bg-white border-b border-gray-200/80 flex items-center px-5 gap-3 shrink-0 shadow-sm">
-            <button className="lg:hidden text-gray-500" onClick={() => setMobileSidebar(true)}>
+          <header className="h-12 bg-white/80 backdrop-blur-sm border-b border-gray-200/60 flex items-center px-5 gap-3 shrink-0 sticky top-0 z-10">
+            <button className="lg:hidden text-gray-500 hover:text-gray-700" onClick={() => setMobileSidebar(true)}>
               <Menu className="w-5 h-5" />
             </button>
 
             <div className="flex items-center gap-2">
-              {(() => { const Icon = navItems.find(n => n.key === section)!.icon; return <Icon className="w-4 h-4 text-primary" />; })()}
+              {(() => { const Icon = navItems.find(n => n.key === section)!.icon; return <Icon className="w-4 h-4 text-blue-600" />; })()}
               <span className="text-sm font-semibold text-secondary">{navItems.find(n => n.key === section)?.label}</span>
-              <Badge variant="muted" className="hidden sm:inline-flex">{navItems.find(n => n.key === section)?.desc}</Badge>
+              <Badge variant="muted" className="hidden sm:inline-flex text-[10px]">{navItems.find(n => n.key === section)?.desc}</Badge>
             </div>
 
             <div className="flex-1" />
 
-            <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gray-50 border border-gray-100">
+            <div className="hidden sm:flex items-center gap-1.5 px-3 py-1 rounded-full bg-gray-50 border border-gray-100">
               {healthQuery.isSuccess ? (
                 <>
-                  <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
-                  <span className="text-xs text-green-700 font-medium">CESGA Online</span>
+                  <span className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse" />
+                  <span className="text-[10px] text-green-700 font-medium">CESGA Online</span>
                 </>
               ) : healthQuery.isLoading ? (
                 <>
-                  <Loader2 className="w-3 h-3 animate-spin text-amber-500" />
-                  <span className="text-xs text-amber-600 font-medium">Conectando...</span>
+                  <Loader2 className="w-2.5 h-2.5 animate-spin text-amber-500" />
+                  <span className="text-[10px] text-amber-600 font-medium">Conectando...</span>
                 </>
               ) : (
                 <>
-                  <WifiOff className="w-3 h-3 text-red-500" />
-                  <span className="text-xs text-red-600 font-medium">Offline</span>
+                  <WifiOff className="w-2.5 h-2.5 text-red-500" />
+                  <span className="text-[10px] text-red-600 font-medium">Offline</span>
                 </>
               )}
             </div>
 
             {activeJobs.length > 0 && (
-              <Button variant="outline" size="sm" onClick={() => setSection('radar')} className="gap-1.5">
-                <Loader2 className="w-3 h-3 animate-spin text-primary" />
+              <Button variant="outline" size="sm" onClick={() => setSection('radar')} className="gap-1.5 h-8 text-xs">
+                <Loader2 className="w-3 h-3 animate-spin text-blue-600" />
                 {activeJobs.length} activo{activeJobs.length > 1 ? 's' : ''}
               </Button>
             )}
@@ -312,6 +342,9 @@ export default function FullDashboard() {
             )}
           </main>
         </div>
+
+        {/* AI Chat floating */}
+        <AiChat />
       </div>
     </TooltipProvider>
   );
@@ -360,7 +393,7 @@ function IngestaSection({ fastaInput, setFastaInput, filename, setFilename, pres
   const seqLen = fastaInput.trim() ? fastaInput.split('\n').slice(1).join('').replace(/\s/g, '').length : 0;
 
   return (
-    <div className="p-6 max-w-5xl mx-auto animate-slide-up">
+    <div className="p-6 animate-slide-up">
       <div className="mb-6">
         <h2 className="text-xl font-bold text-secondary">Nueva predicción de estructura</h2>
         <p className="text-sm text-gray-500 mt-1">
@@ -397,8 +430,8 @@ function IngestaSection({ fastaInput, setFastaInput, filename, setFilename, pres
                   <div className="mt-3 pt-3 border-t border-gray-100">
                     <p className="text-xs text-gray-500 mb-2 flex items-center gap-1"><Zap className="w-3 h-3 text-amber-500" /> Ejemplos rápidos del catálogo:</p>
                     <div className="flex flex-wrap gap-1.5">
-                      {samplesQuery.data.map((s: any) => (
-                        <Button key={s.protein_id} type="button" variant="secondary" size="sm"
+                      {samplesQuery.data.map((s: any, idx: number) => (
+                        <Button key={s.protein_id || idx} type="button" variant="secondary" size="sm"
                           onClick={() => { setFastaInput(s.fasta_sequence); setFilename(`${s.protein_name.toLowerCase().replace(/\s+/g, '_')}.fasta`); }}
                           className="text-xs h-7">
                           {s.protein_name} <Badge variant="muted" className="ml-1">{s.length} aa</Badge>

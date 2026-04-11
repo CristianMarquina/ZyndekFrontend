@@ -25,6 +25,12 @@ export default function MolViewer({ pdbData, plddtPerResidue, pdbId, height = 40
       setError(null);
 
       try {
+        // Wait until container has actual dimensions to avoid WebGL framebuffer errors
+        if (containerRef.current && (containerRef.current.clientWidth === 0 || containerRef.current.clientHeight === 0)) {
+          await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        if (cancelled || !containerRef.current || containerRef.current.clientWidth === 0) return;
+
         const $3Dmol = await import('3dmol');
 
         let data = pdbData || '';
@@ -42,7 +48,7 @@ export default function MolViewer({ pdbData, plddtPerResidue, pdbId, height = 40
         }
 
         const viewer = $3Dmol.createViewer(containerRef.current!, {
-          backgroundColor: '#f8fafc',
+          backgroundColor: '#ffffff',
         });
         viewerRef.current = viewer;
 
@@ -101,19 +107,54 @@ export default function MolViewer({ pdbData, plddtPerResidue, pdbId, height = 40
   }, [pdbData, plddtPerResidue, pdbId, style]);
 
   return (
-    <div className="relative w-full rounded-lg border border-gray-100 overflow-hidden" style={{ height, position: 'relative' }}>
+    <div className="relative w-full rounded-xl border border-gray-200/60 overflow-hidden bg-gradient-to-b from-gray-50 to-white group" style={{ height, position: 'relative' }}>
       <div ref={containerRef} className="w-full h-full" />
+      
+      {/* pLDDT Legend overlay - only show when we have pLDDT data */}
+      {plddtPerResidue && plddtPerResidue.length > 0 && !loading && !error && (
+        <div className="absolute top-3 left-3 bg-white/90 backdrop-blur-sm rounded-lg border border-gray-200/60 shadow-lg px-3 py-2.5 pointer-events-none">
+          <p className="text-[9px] font-bold text-gray-600 uppercase tracking-wider mb-1.5">pLDDT Confianza</p>
+          <div className="space-y-1">
+            {[
+              { color: '#0053d6', label: 'Alta', range: '>90' },
+              { color: '#65cbf3', label: 'Buena', range: '70-90' },
+              { color: '#ffdb13', label: 'Media', range: '50-70' },
+              { color: '#ff7d45', label: 'Baja', range: '<50' },
+            ].map((item) => (
+              <div key={item.color} className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm shrink-0 shadow-sm" style={{ backgroundColor: item.color }} />
+                <span className="text-[10px] text-gray-600">{item.label}</span>
+                <span className="text-[9px] text-gray-400 ml-auto">{item.range}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Controls hint */}
+      {!loading && !error && (
+        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 bg-black/40 backdrop-blur-sm rounded-full px-3 py-1 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
+          <p className="text-[9px] text-white">Arrastra para rotar · Scroll para zoom · Click derecho para mover</p>
+        </div>
+      )}
+
       {loading && (
-        <div className="absolute inset-0 flex items-center justify-center bg-gray-50/80">
+        <div className="absolute inset-0 flex items-center justify-center bg-gray-50/80 backdrop-blur-sm">
           <div className="text-center">
-            <div className="w-8 h-8 border-3 border-blue-500 border-t-transparent rounded-full animate-spin mx-auto" />
-            <p className="text-xs text-gray-400 mt-2">Cargando estructura 3D...</p>
+            <div className="w-10 h-10 border-3 border-blue-500 border-t-transparent rounded-full animate-spin mx-auto" />
+            <p className="text-xs text-gray-500 mt-3 font-medium">Cargando estructura 3D...</p>
+            <p className="text-[10px] text-gray-400 mt-0.5">Renderizando modelo molecular</p>
           </div>
         </div>
       )}
       {error && (
         <div className="absolute inset-0 flex items-center justify-center bg-gray-50/80">
-          <p className="text-xs text-red-500">{error}</p>
+          <div className="text-center">
+            <div className="w-10 h-10 rounded-full bg-red-100 flex items-center justify-center mx-auto mb-2">
+              <span className="text-red-500 text-lg">!</span>
+            </div>
+            <p className="text-xs text-red-500 font-medium">{error}</p>
+          </div>
         </div>
       )}
     </div>
