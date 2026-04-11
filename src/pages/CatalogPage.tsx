@@ -29,7 +29,7 @@ export default function CatalogPage() {
       <div className="mb-8">
         <h1 className="text-2xl font-bold text-secondary">Catálogo de proteínas</h1>
         <p className="text-gray-500 mt-1">
-          22 proteínas con metadata real (UniProt, PDB) listas para predecir
+          proteínas con metadata real (UniProt, PDB) listas para predecir
         </p>
       </div>
 

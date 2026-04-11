@@ -1,6 +1,6 @@
 import type { HistoryEntry } from '../types';
 
-const STORAGE_KEY = 'localfold_history';
+const STORAGE_KEY = 'protebio_history';
 
 export function getHistory(): HistoryEntry[] {
   try {

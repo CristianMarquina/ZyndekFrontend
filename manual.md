@@ -1,12 +1,12 @@
-# LocalFold — Manual de instalación y ejecución
+# Protebio — Manual de instalación y ejecución
 
 **Autor:** Juneiker Rico  
-**Proyecto:** LocalFold — IMPACTHON 2026  
+**Proyecto:** Protebio — IMPACTHON 2026  
 **Repositorio:** https://github.com/CristianMarquina/ZyndekFrontend.git
 
 ---
 
-## ¿Qué es LocalFold?
+## ¿Qué es Protebio?
 
 Una interfaz web para predecir la estructura 3D de proteínas usando AlphaFold2 a través del supercomputador CESGA FinisTerrae III. Construida con React 19, TypeScript, Tailwind CSS y 3Dmol.js.
 
@@ -141,7 +141,7 @@ Si es la primera vez:
 ```bash
 git init
 git add .
-git commit -m "feat: LocalFold dashboard completo - IMPACTHON 2026"
+git commit -m "feat: Protebio dashboard completo - IMPACTHON 2026"
 git branch -M main
 git remote add origin https://github.com/CristianMarquina/ZyndekFrontend.git
 git push -u origin main

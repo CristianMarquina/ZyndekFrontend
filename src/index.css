@@ -97,7 +97,7 @@ body {
 @media (prefers-color-scheme: dark) {
   :root {
     --text: #9ca3af;
-    --text-h: #f3f4f6;
+    --text-h: #16171d;
     --bg: #16171d;
     --border: #2e303a;
     --code-bg: #1f2028;
@@ -128,7 +128,7 @@ body {
 body {
   margin: 0;
 }
-
+--text-h 
 h1,
 h2 {
   font-family: var(--heading);
