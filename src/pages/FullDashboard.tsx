@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   FlaskConical, Send, Radar, Eye, BookOpen, History,
@@ -85,19 +85,33 @@ interface DashboardProps {
 
 export default function FullDashboard({ user, onLogout }: DashboardProps) {
   const queryClient = useQueryClient();
-  const [section, setSection] = useState<Section>('ingesta');
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [section, setSection] = useState<Section>(() => {
+    const saved = localStorage.getItem('localfold_section');
+    return (saved && ['ingesta', 'radar', 'visor', 'catalog', 'history'].includes(saved)) ? saved as Section : 'ingesta';
+  });
+  const [sidebarOpen, setSidebarOpen] = useState(() => {
+    const saved = localStorage.getItem('localfold_sidebar');
+    return saved !== null ? saved === 'true' : true;
+  });
   const [mobileSidebar, setMobileSidebar] = useState(false);
 
   const [fastaInput, setFastaInput] = useState('');
   const [filename, setFilename] = useState('proteina.fasta');
-  const [preset, setPreset] = useState<'fast' | 'standard' | 'precision'>('standard');
+  const [preset, setPreset] = useState<'fast' | 'standard' | 'precision'>(() => {
+    const saved = localStorage.getItem('localfold_preset');
+    return (saved && ['fast', 'standard', 'precision'].includes(saved)) ? saved as 'fast' | 'standard' | 'precision' : 'standard';
+  });
 
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const [historyEntries, setHistoryEntries] = useState<HistoryEntry[]>(getHistory());
   const [viewingJob, setViewingJob] = useState<ViewingJob | null>(null);
   const [catalogSearch, setCatalogSearch] = useState('');
   const [catalogCategory, setCatalogCategory] = useState('all');
+
+  // Persist user preferences to localStorage
+  useEffect(() => { localStorage.setItem('localfold_section', section); }, [section]);
+  useEffect(() => { localStorage.setItem('localfold_sidebar', String(sidebarOpen)); }, [sidebarOpen]);
+  useEffect(() => { localStorage.setItem('localfold_preset', preset); }, [preset]);
 
   const healthQuery = useQuery({
     queryKey: ['health'],
@@ -867,6 +881,127 @@ function JobDetailPanel({ jobId, openInVisor, refreshHistory }: { jobId: string;
 
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+//  VISOR RESULT TABS (pLDDT + PAE inline)
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+function VisorResultTabs({ plddtPerResidue, paeMatrix }: { plddtPerResidue: number[]; paeMatrix: number[][] }) {
+  const [tab, setTab] = useState<'plddt' | 'pae'>('plddt');
+
+  return (
+    <div className="mt-4 border-t border-gray-100 pt-3">
+      <div className="flex items-center gap-1 mb-3">
+        <button
+          onClick={() => setTab('plddt')}
+          className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${tab === 'plddt' ? 'bg-blue-100 text-blue-700' : 'text-gray-500 hover:bg-gray-100'}`}
+        >
+          <span className="flex items-center gap-1.5">
+            <Activity className="w-3.5 h-3.5" />
+            pLDDT por residuo
+          </span>
+        </button>
+        <button
+          onClick={() => setTab('pae')}
+          className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${tab === 'pae' ? 'bg-blue-100 text-blue-700' : 'text-gray-500 hover:bg-gray-100'}`}
+        >
+          <span className="flex items-center gap-1.5">
+            <Gauge className="w-3.5 h-3.5" />
+            Matriz PAE
+          </span>
+        </button>
+      </div>
+      {tab === 'plddt' ? (
+        <PlddtChart plddtPerResidue={plddtPerResidue} />
+      ) : (
+        <PaeHeatmap paeMatrix={paeMatrix} />
+      )}
+    </div>
+  );
+}
+
+
+// PAE mini thumbnail overlay for the 3D viewer
+function PaeOverlay({ paeMatrix }: { paeMatrix: number[][] }) {
+  const [expanded, setExpanded] = useState(false);
+
+  const imgSrc = useMemo(() => {
+    if (!paeMatrix || paeMatrix.length === 0) return null;
+    const n = paeMatrix.length;
+    const canvas = document.createElement('canvas');
+    canvas.width = n;
+    canvas.height = n;
+    const ctx = canvas.getContext('2d')!;
+    const imgData = ctx.createImageData(n, n);
+
+    let maxVal = 0;
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (paeMatrix[i][j] > maxVal) maxVal = paeMatrix[i][j];
+    const safeMax = Math.max(maxVal, 1);
+
+    for (let i = 0; i < n; i++) {
+      for (let j = 0; j < n; j++) {
+        const norm = paeMatrix[i][j] / safeMax;
+        const idx = (i * n + j) * 4;
+        if (norm < 0.5) {
+          const t = norm / 0.5;
+          imgData.data[idx] = Math.round(25 + t * 230);
+          imgData.data[idx + 1] = Math.round(100 + t * 155);
+          imgData.data[idx + 2] = Math.round(200 - t * 50);
+        } else {
+          const t = (norm - 0.5) / 0.5;
+          imgData.data[idx] = 255;
+          imgData.data[idx + 1] = Math.round(255 - t * 180);
+          imgData.data[idx + 2] = Math.round(150 - t * 150);
+        }
+        imgData.data[idx + 3] = 255;
+      }
+    }
+    ctx.putImageData(imgData, 0, 0);
+    return canvas.toDataURL();
+  }, [paeMatrix]);
+
+  if (!imgSrc) return null;
+
+  return (
+    <button
+      onClick={() => setExpanded(!expanded)}
+      className="group/pae bg-white/90 backdrop-blur-sm rounded-xl border border-gray-200/60 shadow-lg overflow-hidden transition-all duration-300 hover:shadow-xl"
+      title="Click para ampliar PAE"
+    >
+      <div className="p-1.5">
+        <p className="text-[8px] font-bold text-gray-500 uppercase tracking-wider mb-1 px-0.5">PAE</p>
+        <img
+          src={imgSrc}
+          alt="PAE"
+          className="rounded-lg"
+          style={{
+            width: expanded ? 180 : 90,
+            height: expanded ? 180 : 90,
+            imageRendering: 'pixelated',
+            transition: 'all 0.3s ease',
+          }}
+        />
+      </div>
+    </button>
+  );
+}
+
+
+// Overlay metric for the right-side panel
+function OverlayMetric({ label, value, maxVal, color }: { label: string; value: number; maxVal: number; color: string }) {
+  const pct = Math.min((value / maxVal) * 100, 100);
+  return (
+    <div>
+      <div className="flex justify-between items-baseline">
+        <p className="text-[10px] text-gray-600">{label}</p>
+        <p className="text-xs font-bold" style={{ color }}>{value}</p>
+      </div>
+      <div className="w-full h-1.5 bg-gray-100 rounded-full mt-0.5 overflow-hidden">
+        <div className="h-full rounded-full transition-all duration-500" style={{ width: `${pct}%`, backgroundColor: color }} />
+      </div>
+    </div>
+  );
+}
+
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 //  SECTION: VISOR
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 function VisorSection({ viewingJob, historyEntries, openInVisor }: {
@@ -1015,130 +1150,112 @@ function VisorSection({ viewingJob, historyEntries, openInVisor }: {
   };
 
   return (
-    <div className="p-6 space-y-4 animate-slide-up">
-      {meta && (
-        <Card className="bg-gradient-to-r from-blue-50 via-white to-indigo-50 border-blue-200/60">
-          <CardContent className="p-5 flex items-start justify-between gap-4">
-            <div>
-              <div className="flex items-center gap-2 mb-1">
-                <Badge variant={meta.data_source === 'precomputed_database' ? 'info' : 'purple'}>
-                  {meta.data_source === 'precomputed_database' ? 'Datos reales' : 'Sintetico'}
-                </Badge>
-                <Badge variant="muted">{meta.data_source}</Badge>
+    <div className="p-6 animate-slide-up">
+      <div className="grid lg:grid-cols-[1fr_320px] gap-4 h-[calc(100vh-120px)]">
+        {/* Left: 3D viewer with overlays */}
+        <Card className="flex flex-col">
+          <CardHeader className="pb-2 shrink-0">
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <div className="flex items-center gap-3">
+                <CardTitle className="flex items-center gap-2">
+                  <Eye className="w-4 h-4 text-primary" />
+                  {meta ? meta.protein_name : 'Estructura 3D'}
+                </CardTitle>
+                <div className="flex items-center gap-1.5">
+                  <div className="w-7 h-7 rounded-lg flex items-center justify-center text-white font-bold text-xs shadow"
+                    style={{ backgroundColor: getPlddtColor(conf.plddt_mean) }}>
+                    {conf.plddt_mean.toFixed(0)}
+                  </div>
+                  <span className="text-[10px] text-gray-400">pLDDT</span>
+                </div>
               </div>
-              <h2 className="text-xl font-bold text-secondary">{meta.protein_name}</h2>
-              <p className="text-sm text-gray-500 italic">{meta.organism}</p>
-              <p className="text-xs text-gray-400 mt-1 max-w-lg">{meta.description}</p>
-              <div className="flex gap-2 mt-3">
-                <Button variant="outline" size="sm" asChild>
-                  <a href={`https://www.uniprot.org/uniprot/${meta.uniprot_id}`} target="_blank" rel="noopener noreferrer">
-                    UniProt: {meta.uniprot_id} <ExternalLink className="w-3 h-3" />
-                  </a>
-                </Button>
-                <Button variant="outline" size="sm" asChild>
-                  <a href={`https://www.rcsb.org/structure/${meta.pdb_id}`} target="_blank" rel="noopener noreferrer">
-                    PDB: {meta.pdb_id} <ExternalLink className="w-3 h-3" />
-                  </a>
-                </Button>
+              <div className="flex gap-1.5 flex-wrap">
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button variant="secondary" size="sm" onClick={() => downloadFile(o.structural_data.pdb_file, `${viewingJob.jobId}.pdb`)}>
+                      <Download className="w-3.5 h-3.5" /> PDB
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>Descargar coordenadas en formato PDB</TooltipContent>
+                </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button variant="secondary" size="sm" onClick={() => downloadFile(o.structural_data.cif_file, `${viewingJob.jobId}.cif`)}>
+                      <Download className="w-3.5 h-3.5" /> mmCIF
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>Descargar en formato mmCIF (mas moderno)</TooltipContent>
+                </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button variant="secondary" size="sm" onClick={() => downloadFile(JSON.stringify({
+                      plddt_mean: conf.plddt_mean,
+                      mean_pae: conf.mean_pae,
+                      plddt_histogram: conf.plddt_histogram,
+                      plddt_per_residue: conf.plddt_per_residue,
+                      pae_matrix: conf.pae_matrix,
+                    }, null, 2), `${viewingJob.jobId}_confidence.json`)}>
+                      <Download className="w-3.5 h-3.5" /> JSON
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>JSON con pLDDT, PAE y metricas de confianza</TooltipContent>
+                </Tooltip>
+                {a?.logs && (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button variant="secondary" size="sm" onClick={() => downloadFile(a.logs, `${viewingJob.jobId}_logs.txt`)}>
+                        <Terminal className="w-3.5 h-3.5" /> Logs
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>Logs completos del supercomputador</TooltipContent>
+                  </Tooltip>
+                )}
               </div>
             </div>
-            <div className="shrink-0 text-right">
-              <div className="w-16 h-16 rounded-2xl flex items-center justify-center text-white font-bold text-xl shadow-lg"
-                style={{ backgroundColor: getPlddtColor(conf.plddt_mean) }}>
-                {conf.plddt_mean.toFixed(0)}
+          </CardHeader>
+          <CardContent className="flex-1 min-h-0 relative">
+            <div className="relative h-full">
+              <MolViewer pdbData={o.structural_data.pdb_file} plddtPerResidue={conf.plddt_per_residue} height={0} />
+
+              {/* PAE Heatmap thumbnail overlay — bottom left */}
+              <div className="absolute bottom-4 left-4 z-10">
+                <PaeOverlay paeMatrix={conf.pae_matrix} />
               </div>
-              <p className="text-[10px] text-gray-400 mt-1">pLDDT medio</p>
+
+              {/* Quick metrics overlay — right side */}
+              <div className="absolute top-4 right-4 z-10 bg-white/90 backdrop-blur-sm rounded-xl border border-gray-200/60 shadow-lg p-3 space-y-2 w-40">
+                <p className="text-[9px] font-bold text-gray-500 uppercase tracking-wider">Métricas</p>
+                <OverlayMetric label="Toxicidad" value={bio.toxicity_alerts.length} maxVal={10}
+                  color={bio.toxicity_alerts.length > 0 ? '#f59e0b' : '#22c55e'} />
+                <OverlayMetric label="Solubilidad" value={Math.round(bio.solubility_score)} maxVal={100}
+                  color={bio.solubility_score > 50 ? '#22c55e' : bio.solubility_score > 30 ? '#f59e0b' : '#ef4444'} />
+                {a && (
+                  <div>
+                    <p className="text-[10px] text-gray-500 mb-0.5">HPC</p>
+                    <p className="text-[9px] font-mono text-gray-600">{a.accounting.cpu_hours.toFixed(2)} / {a.accounting.gpu_hours.toFixed(2)} h</p>
+                  </div>
+                )}
+              </div>
             </div>
           </CardContent>
         </Card>
-      )}
 
-      <div className="grid lg:grid-cols-3 gap-4">
-        <div className="lg:col-span-2">
-          <Card>
-            <CardHeader>
-              <div className="flex items-center justify-between">
-                <CardTitle className="flex items-center gap-2">
-                  <Eye className="w-4 h-4 text-primary" />
-                  Estructura 3D — coloreada por <SciTooltip term="pLDDT">pLDDT</SciTooltip>
-                </CardTitle>
-                <div className="flex gap-1.5">
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button variant="secondary" size="sm" onClick={() => downloadFile(o.structural_data.pdb_file, `${viewingJob.jobId}.pdb`)}>
-                        <Download className="w-3.5 h-3.5" /> PDB
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>Descargar coordenadas en formato PDB</TooltipContent>
-                  </Tooltip>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button variant="secondary" size="sm" onClick={() => downloadFile(o.structural_data.cif_file, `${viewingJob.jobId}.cif`)}>
-                        <Download className="w-3.5 h-3.5" /> mmCIF
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>Descargar en formato mmCIF (mas moderno)</TooltipContent>
-                  </Tooltip>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button variant="secondary" size="sm" onClick={() => downloadFile(JSON.stringify({
-                        plddt_mean: conf.plddt_mean,
-                        mean_pae: conf.mean_pae,
-                        plddt_histogram: conf.plddt_histogram,
-                        plddt_per_residue: conf.plddt_per_residue,
-                        pae_matrix: conf.pae_matrix,
-                      }, null, 2), `${viewingJob.jobId}_confidence.json`)}>
-                        <Download className="w-3.5 h-3.5" /> JSON
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>JSON con pLDDT, PAE y metricas de confianza</TooltipContent>
-                  </Tooltip>
-                  {a?.logs && (
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Button variant="secondary" size="sm" onClick={() => downloadFile(a.logs, `${viewingJob.jobId}_logs.txt`)}>
-                          <Terminal className="w-3.5 h-3.5" /> Logs
-                        </Button>
-                      </TooltipTrigger>
-                      <TooltipContent>Logs completos del supercomputador</TooltipContent>
-                    </Tooltip>
-                  )}
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <MolViewer pdbData={o.structural_data.pdb_file} plddtPerResidue={conf.plddt_per_residue} />
-              <div className="flex items-center gap-5 mt-3 justify-center text-xs text-gray-500">
-                {[
-                  { color: '#0053d6', label: 'Muy alta (>90)' },
-                  { color: '#65cbf3', label: 'Alta (70-90)' },
-                  { color: '#ffdb13', label: 'Media (50-70)' },
-                  { color: '#ff7d45', label: 'Baja (<50)' },
-                ].map((l) => (
-                  <span key={l.color} className="flex items-center gap-1.5">
-                    <span className="w-3 h-3 rounded-sm shadow-sm" style={{ backgroundColor: l.color }} />
-                    {l.label}
-                  </span>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-
-        <div className="space-y-4">
+        {/* Right sidebar: all detailed data, scrollable */}
+        <div className="space-y-3 overflow-y-auto pr-1 scrollbar-thin">
+          {/* Confianza del modelo */}
           <Card>
             <CardHeader className="pb-1">
-              <CardTitle>Confianza del modelo</CardTitle>
+              <CardTitle className="text-sm">Confianza del modelo</CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="flex items-center gap-3 mb-4">
-                <div className="w-14 h-14 rounded-2xl flex items-center justify-center text-white font-bold text-lg shadow-lg"
+              <div className="flex items-center gap-3 mb-3">
+                <div className="w-12 h-12 rounded-2xl flex items-center justify-center text-white font-bold text-base shadow-lg"
                   style={{ backgroundColor: getPlddtColor(conf.plddt_mean) }}>
                   {conf.plddt_mean.toFixed(0)}
                 </div>
                 <div>
                   <p className="text-sm font-bold text-secondary"><SciTooltip term="pLDDT">pLDDT</SciTooltip>: {conf.plddt_mean.toFixed(1)}</p>
-                  <p className="text-xs text-gray-400"><SciTooltip term="PAE">PAE</SciTooltip> medio: {conf.mean_pae.toFixed(1)} A</p>
+                  <p className="text-[10px] text-gray-400"><SciTooltip term="PAE">PAE</SciTooltip> medio: {conf.mean_pae.toFixed(1)} Å</p>
                 </div>
               </div>
               {([
@@ -1150,65 +1267,48 @@ function VisorSection({ viewingJob, historyEntries, openInVisor }: {
                 const count = conf.plddt_histogram[r.key];
                 const pct = total > 0 ? (count / total) * 100 : 0;
                 return (
-                  <div key={r.key} className="mb-2.5">
+                  <div key={r.key} className="mb-2">
                     <div className="flex justify-between text-[10px] mb-0.5">
-                      <span className="flex items-center gap-1.5">
-                        <span className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: r.color }} />
+                      <span className="flex items-center gap-1">
+                        <span className="w-2 h-2 rounded-sm" style={{ backgroundColor: r.color }} />
                         {r.label}
                       </span>
                       <span className="font-medium text-secondary">{count} ({pct.toFixed(0)}%)</span>
                     </div>
-                    <div className="w-full bg-gray-100 rounded-full h-2">
+                    <div className="w-full bg-gray-100 rounded-full h-1.5">
                       <div className="h-full rounded-full transition-all duration-500" style={{ width: `${pct}%`, backgroundColor: r.color }} />
                     </div>
                   </div>
                 );
               })}
-
-              {/* Avisos de baja confianza */}
               {(() => {
                 const lowPct = total > 0 ? ((conf.plddt_histogram.low + conf.plddt_histogram.medium) / total) * 100 : 0;
-                const hasLow = conf.plddt_histogram.low > 0;
-                const hasMedium = lowPct > 30;
-                if (!hasLow && !hasMedium) return (
-                  <div className="mt-3 p-2.5 bg-green-50 border border-green-200 rounded-lg flex items-start gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-green-500 shrink-0 mt-0.5" />
-                    <p className="text-xs text-green-700">Estructura con alta confianza general. La prediccion es fiable en la mayor parte de la cadena.</p>
+                if (conf.plddt_histogram.low === 0 && lowPct <= 30) return (
+                  <div className="mt-2 p-2 bg-green-50 border border-green-200 rounded-lg flex items-start gap-2">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-green-500 shrink-0 mt-0.5" />
+                    <p className="text-[10px] text-green-700">Alta confianza general</p>
                   </div>
                 );
                 return (
-                  <div className="mt-3 space-y-2">
-                    {hasLow && (
-                      <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-lg flex items-start gap-2">
-                        <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
-                        <p className="text-xs text-amber-700">
-                          <strong>{conf.plddt_histogram.low} residuos</strong> tienen pLDDT &lt;50 (baja confianza). Estas regiones probablemente son desordenadas o intrinsecamente flexibles.
-                        </p>
-                      </div>
-                    )}
-                    {hasMedium && (
-                      <div className="p-2.5 bg-orange-50 border border-orange-200 rounded-lg flex items-start gap-2">
-                        <AlertCircle className="w-4 h-4 text-orange-500 shrink-0 mt-0.5" />
-                        <p className="text-xs text-orange-700">
-                          El <strong>{lowPct.toFixed(0)}%</strong> de los residuos tienen confianza media o baja. Interpreta con cuidado las regiones naranjas/amarillas del modelo 3D.
-                        </p>
-                      </div>
-                    )}
+                  <div className="mt-2 p-2 bg-amber-50 border border-amber-200 rounded-lg flex items-start gap-2">
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5" />
+                    <p className="text-[10px] text-amber-700">{lowPct.toFixed(0)}% confianza media/baja</p>
                   </div>
                 );
               })()}
             </CardContent>
           </Card>
 
+          {/* Salud de la proteína */}
           <Card>
             <CardHeader className="pb-1">
-              <CardTitle className="flex items-center gap-1.5">
-                <Activity className="w-4 h-4 text-primary" />
-                Salud de la proteina
+              <CardTitle className="text-sm flex items-center gap-1.5">
+                <Activity className="w-3.5 h-3.5 text-primary" />
+                Salud de la proteína
               </CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="space-y-3">
+              <div className="space-y-2.5">
                 <MetricRow icon={Droplets} label="Solubilidad" value={`${bio.solubility_score.toFixed(0)}/100`} sub={bio.solubility_prediction}
                   color={bio.solubility_score > 50 ? 'green' : bio.solubility_score > 30 ? 'yellow' : 'red'} />
                 <MetricRow icon={Activity} label="Estabilidad" value={bio.instability_index.toFixed(1)} sub={bio.stability_status}
@@ -1220,73 +1320,69 @@ function VisorSection({ viewingJob, historyEntries, openInVisor }: {
                   value={bio.allergenicity_alerts.length > 0 ? `${bio.allergenicity_alerts.length} alerta${bio.allergenicity_alerts.length > 1 ? 's' : ''}` : 'Sin alertas'}
                   color={bio.allergenicity_alerts.length > 0 ? 'red' : 'green'} />
               </div>
-
-              <div className="mt-4 pt-3 border-t border-gray-100">
+              <div className="mt-3 pt-3 border-t border-gray-100">
                 <p className="text-[10px] text-gray-400 uppercase font-medium mb-1.5">Estructura secundaria</p>
-                <div className="flex gap-0.5 h-3 rounded-full overflow-hidden">
-                  <div className="bg-red-500 rounded-l-full" style={{ width: `${bio.secondary_structure_prediction.helix_percent}%` }}
-                    title={`Helice: ${bio.secondary_structure_prediction.helix_percent.toFixed(1)}%`} />
-                  <div className="bg-blue-500" style={{ width: `${bio.secondary_structure_prediction.strand_percent}%` }}
-                    title={`Lamina: ${bio.secondary_structure_prediction.strand_percent.toFixed(1)}%`} />
-                  <div className="bg-gray-300 rounded-r-full" style={{ width: `${bio.secondary_structure_prediction.coil_percent}%` }}
-                    title={`Coil: ${bio.secondary_structure_prediction.coil_percent.toFixed(1)}%`} />
+                <div className="flex gap-0.5 h-2.5 rounded-full overflow-hidden">
+                  <div className="bg-red-500 rounded-l-full" style={{ width: `${bio.secondary_structure_prediction.helix_percent}%` }} />
+                  <div className="bg-blue-500" style={{ width: `${bio.secondary_structure_prediction.strand_percent}%` }} />
+                  <div className="bg-gray-300 rounded-r-full" style={{ width: `${bio.secondary_structure_prediction.coil_percent}%` }} />
                 </div>
-                <div className="flex justify-between mt-1.5 text-[10px] text-gray-400">
-                  <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-red-500" />Helice {bio.secondary_structure_prediction.helix_percent.toFixed(0)}%</span>
-                  <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-blue-500" />Lamina {bio.secondary_structure_prediction.strand_percent.toFixed(0)}%</span>
-                  <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-gray-300" />Coil {bio.secondary_structure_prediction.coil_percent.toFixed(0)}%</span>
+                <div className="flex justify-between mt-1 text-[9px] text-gray-400">
+                  <span><span className="inline-block w-1.5 h-1.5 rounded-sm bg-red-500 mr-0.5" />Hélice {bio.secondary_structure_prediction.helix_percent.toFixed(0)}%</span>
+                  <span><span className="inline-block w-1.5 h-1.5 rounded-sm bg-blue-500 mr-0.5" />Lámina {bio.secondary_structure_prediction.strand_percent.toFixed(0)}%</span>
+                  <span><span className="inline-block w-1.5 h-1.5 rounded-sm bg-gray-300 mr-0.5" />Coil {bio.secondary_structure_prediction.coil_percent.toFixed(0)}%</span>
                 </div>
               </div>
             </CardContent>
           </Card>
 
+          {/* HPC */}
           {a && (
             <Card>
               <CardHeader className="pb-1">
-                <CardTitle className="flex items-center gap-1.5"><SciTooltip term="HPC">Coste HPC</SciTooltip></CardTitle>
+                <CardTitle className="text-sm"><SciTooltip term="HPC">Coste HPC</SciTooltip></CardTitle>
               </CardHeader>
               <CardContent>
                 <div className="grid grid-cols-2 gap-2">
-                  <div className="p-2.5 bg-blue-50 rounded-xl text-center">
-                    <p className="text-sm font-bold text-blue-700">{a.accounting.cpu_hours.toFixed(4)}</p>
-                    <p className="text-[10px] text-blue-500 font-medium">CPU h</p>
+                  <div className="p-2 bg-blue-50 rounded-lg text-center">
+                    <p className="text-xs font-bold text-blue-700">{a.accounting.cpu_hours.toFixed(4)}</p>
+                    <p className="text-[9px] text-blue-500">CPU h</p>
                   </div>
-                  <div className="p-2.5 bg-purple-50 rounded-xl text-center">
-                    <p className="text-sm font-bold text-purple-700">{a.accounting.gpu_hours.toFixed(4)}</p>
-                    <p className="text-[10px] text-purple-500 font-medium">GPU h</p>
+                  <div className="p-2 bg-purple-50 rounded-lg text-center">
+                    <p className="text-xs font-bold text-purple-700">{a.accounting.gpu_hours.toFixed(4)}</p>
+                    <p className="text-[9px] text-purple-500">GPU h</p>
                   </div>
                 </div>
               </CardContent>
             </Card>
           )}
-        </div>
-      </div>
 
-      <div className="grid lg:grid-cols-2 gap-4">
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-1.5">
-              <Activity className="w-4 h-4 text-primary" />
-              <SciTooltip term="pLDDT">pLDDT</SciTooltip> por residuo
-            </CardTitle>
-            <CardDescription>Confianza local de cada aminoacido — puntos sobre 70 son fiables</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <PlddtChart plddtPerResidue={conf.plddt_per_residue} />
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-1.5">
-              <Gauge className="w-4 h-4 text-primary" />
-              <SciTooltip term="PAE">PAE</SciTooltip> — Error de alineacion predicho
-            </CardTitle>
-            <CardDescription>Bloques azules = dominios definidos. Colores calidos = flexibilidad entre dominios.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <PaeHeatmap paeMatrix={conf.pae_matrix} />
-          </CardContent>
-        </Card>
+          {/* PAE interactivo completo */}
+          <Card>
+            <CardHeader className="pb-1">
+              <CardTitle className="text-sm flex items-center gap-1.5">
+                <Gauge className="w-3.5 h-3.5 text-primary" />
+                <SciTooltip term="PAE">PAE</SciTooltip> interactivo
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <PaeHeatmap paeMatrix={conf.pae_matrix} />
+            </CardContent>
+          </Card>
+
+          {/* pLDDT por residuo */}
+          <Card>
+            <CardHeader className="pb-1">
+              <CardTitle className="text-sm flex items-center gap-1.5">
+                <Activity className="w-3.5 h-3.5 text-primary" />
+                pLDDT por residuo
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <PlddtChart plddtPerResidue={conf.plddt_per_residue} />
+            </CardContent>
+          </Card>
+        </div>
       </div>
     </div>
   );

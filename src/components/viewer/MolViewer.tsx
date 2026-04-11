@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
+import { Pause, Play, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
 
 interface MolViewerProps {
   pdbData?: string;
@@ -13,6 +14,35 @@ export default function MolViewer({ pdbData, plddtPerResidue, pdbId, height = 40
   const viewerRef = useRef<any>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [spinning, setSpinning] = useState(true);
+
+  const toggleSpin = useCallback(() => {
+    if (!viewerRef.current) return;
+    if (spinning) {
+      viewerRef.current.spin(false);
+    } else {
+      viewerRef.current.spin('y', 0.4);
+    }
+    setSpinning(!spinning);
+  }, [spinning]);
+
+  const resetView = useCallback(() => {
+    if (!viewerRef.current) return;
+    viewerRef.current.zoomTo();
+    viewerRef.current.render();
+  }, []);
+
+  const zoomIn = useCallback(() => {
+    if (!viewerRef.current) return;
+    viewerRef.current.zoom(1.3);
+    viewerRef.current.render();
+  }, []);
+
+  const zoomOut = useCallback(() => {
+    if (!viewerRef.current) return;
+    viewerRef.current.zoom(0.7);
+    viewerRef.current.render();
+  }, []);
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -49,6 +79,8 @@ export default function MolViewer({ pdbData, plddtPerResidue, pdbId, height = 40
 
         const viewer = $3Dmol.createViewer(containerRef.current!, {
           backgroundColor: '#ffffff',
+          antialias: true,
+          disableFog: true,
         });
         viewerRef.current = viewer;
 
@@ -87,7 +119,8 @@ export default function MolViewer({ pdbData, plddtPerResidue, pdbId, height = 40
 
         viewer.zoomTo();
         viewer.render();
-        viewer.spin('y', 0.5);
+        viewer.spin('y', 0.4);
+        setSpinning(true);
       } catch (err: any) {
         if (!cancelled) setError(err.message || 'Error al cargar la estructura');
       } finally {
@@ -100,6 +133,7 @@ export default function MolViewer({ pdbData, plddtPerResidue, pdbId, height = 40
     return () => {
       cancelled = true;
       if (viewerRef.current) {
+        viewerRef.current.spin(false);
         viewerRef.current.clear();
         viewerRef.current = null;
       }
@@ -107,7 +141,7 @@ export default function MolViewer({ pdbData, plddtPerResidue, pdbId, height = 40
   }, [pdbData, plddtPerResidue, pdbId, style]);
 
   return (
-    <div className="relative w-full rounded-xl border border-gray-200/60 overflow-hidden bg-gradient-to-b from-gray-50 to-white group" style={{ height, position: 'relative' }}>
+    <div className="relative w-full rounded-xl border border-gray-200/60 overflow-hidden bg-gradient-to-b from-gray-50 to-white group" style={{ height: height || '100%', minHeight: height || 400, position: 'relative' }}>
       <div ref={containerRef} className="w-full h-full" />
       
       {/* pLDDT Legend overlay - only show when we have pLDDT data */}
@@ -128,6 +162,24 @@ export default function MolViewer({ pdbData, plddtPerResidue, pdbId, height = 40
               </div>
             ))}
           </div>
+        </div>
+      )}
+
+      {/* Viewer controls */}
+      {!loading && !error && (
+        <div className="absolute bottom-3 right-3 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+          <button onClick={toggleSpin} className="p-1.5 bg-white/90 backdrop-blur-sm rounded-lg border border-gray-200/60 shadow-sm hover:bg-gray-50 transition-colors" title={spinning ? 'Pausar rotación' : 'Reanudar rotación'}>
+            {spinning ? <Pause className="w-3.5 h-3.5 text-gray-600" /> : <Play className="w-3.5 h-3.5 text-gray-600" />}
+          </button>
+          <button onClick={zoomIn} className="p-1.5 bg-white/90 backdrop-blur-sm rounded-lg border border-gray-200/60 shadow-sm hover:bg-gray-50 transition-colors" title="Acercar">
+            <ZoomIn className="w-3.5 h-3.5 text-gray-600" />
+          </button>
+          <button onClick={zoomOut} className="p-1.5 bg-white/90 backdrop-blur-sm rounded-lg border border-gray-200/60 shadow-sm hover:bg-gray-50 transition-colors" title="Alejar">
+            <ZoomOut className="w-3.5 h-3.5 text-gray-600" />
+          </button>
+          <button onClick={resetView} className="p-1.5 bg-white/90 backdrop-blur-sm rounded-lg border border-gray-200/60 shadow-sm hover:bg-gray-50 transition-colors" title="Restablecer vista">
+            <RotateCcw className="w-3.5 h-3.5 text-gray-600" />
+          </button>
         </div>
       )}
 
