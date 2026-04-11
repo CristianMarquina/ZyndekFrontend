@@ -77,6 +77,14 @@ export default function MolViewer({ pdbData, plddtPerResidue, pdbId, height = 40
           viewerRef.current.clear();
         }
 
+        // Strip CRYST1/SCALE/ORIGX records that trigger broken symmetry handling in 3Dmol.js
+        data = data.split('\n').filter((line: string) =>
+          !line.startsWith('CRYST1') &&
+          !line.startsWith('SCALE') &&
+          !line.startsWith('ORIGX') &&
+          !line.startsWith('MTRIX')
+        ).join('\n');
+
         const viewer = $3Dmol.createViewer(containerRef.current!, {
           backgroundColor: '#ffffff',
           antialias: true,
@@ -84,12 +92,9 @@ export default function MolViewer({ pdbData, plddtPerResidue, pdbId, height = 40
         });
         viewerRef.current = viewer;
 
-        viewer.addModel(data, 'pdb');
+        viewer.addModel(data, data.trimStart().startsWith('data_') ? 'cif' : 'pdb');
 
         if (style === 'plddt' && plddtPerResidue && plddtPerResidue.length > 0) {
-          const model = viewer.getModel(0);
-          const atoms = model.selectedAtoms({});
-
           const getColor = (plddt: number): string => {
             if (plddt > 90) return '#0053d6';
             if (plddt > 70) return '#65cbf3';
@@ -97,16 +102,15 @@ export default function MolViewer({ pdbData, plddtPerResidue, pdbId, height = 40
             return '#ff7d45';
           };
 
-          atoms.forEach((atom: any) => {
-            const residueIdx = atom.resi - 1;
-            if (residueIdx >= 0 && residueIdx < plddtPerResidue.length) {
-              atom.color = getColor(plddtPerResidue[residueIdx]);
-            }
+          // Build a residue→color map to avoid colorfunc (which can crash on symmetries)
+          const colorMap: Record<number, string> = {};
+          plddtPerResidue.forEach((plddt, i) => {
+            colorMap[i + 1] = getColor(plddt);
           });
 
           viewer.setStyle({}, {
             cartoon: {
-              colorfunc: (atom: any) => atom.color || '#cccccc',
+              colorscheme: { prop: 'resi', map: colorMap },
             },
           });
         } else if (style === 'spectrum') {

@@ -1123,10 +1123,23 @@ function VisorSection({ viewingJob, historyEntries, openInVisor }: {
 
   const o = viewingJob.outputs;
   const a = viewingJob.accounting;
-  const conf = o.structural_data.confidence;
-  const bio = o.biological_data;
-  const meta = o.protein_metadata;
-  const total = Object.values(conf.plddt_histogram).reduce((s: number, v: number) => s + v, 0);
+  const conf = o?.structural_data?.confidence;
+  const bio = o?.biological_data;
+  const meta = o?.protein_metadata;
+
+  if (!conf) {
+    return (
+      <div className="p-6 animate-slide-up">
+        <Card><CardContent className="p-10 text-center">
+          <Loader2 className="w-8 h-8 animate-spin text-primary mx-auto mb-3" />
+          <p className="text-sm text-gray-500">Cargando datos de estructura...</p>
+          <p className="text-xs text-gray-400 mt-1">Los resultados aún no están disponibles para este job.</p>
+        </CardContent></Card>
+      </div>
+    );
+  }
+
+  const total = Object.values(conf.plddt_histogram || {}).reduce((s: number, v: number) => s + v, 0) || 1;
 
   const downloadFile = (content: string, name: string) => {
     const blob = new Blob([content], { type: 'text/plain' });
@@ -1212,10 +1225,10 @@ function VisorSection({ viewingJob, historyEntries, openInVisor }: {
               {/* Quick metrics overlay — right side */}
               <div className="absolute top-4 right-4 z-10 bg-white/90 backdrop-blur-sm rounded-xl border border-gray-200/60 shadow-lg p-3 space-y-2 w-40">
                 <p className="text-[9px] font-bold text-gray-500 uppercase tracking-wider">Métricas</p>
-                <OverlayMetric label="Toxicidad" value={bio.toxicity_alerts.length} maxVal={10}
-                  color={bio.toxicity_alerts.length > 0 ? '#f59e0b' : '#22c55e'} />
-                <OverlayMetric label="Solubilidad" value={Math.round(bio.solubility_score)} maxVal={100}
-                  color={bio.solubility_score > 50 ? '#22c55e' : bio.solubility_score > 30 ? '#f59e0b' : '#ef4444'} />
+                <OverlayMetric label="Toxicidad" value={bio?.toxicity_alerts?.length ?? 0} maxVal={10}
+                  color={(bio?.toxicity_alerts?.length ?? 0) > 0 ? '#f59e0b' : '#22c55e'} />
+                <OverlayMetric label="Solubilidad" value={Math.round(bio?.solubility_score ?? 0)} maxVal={100}
+                  color={(bio?.solubility_score ?? 0) > 50 ? '#22c55e' : (bio?.solubility_score ?? 0) > 30 ? '#f59e0b' : '#ef4444'} />
                 {a && (
                   <div>
                     <p className="text-[10px] text-gray-500 mb-0.5">HPC</p>
@@ -1287,6 +1300,7 @@ function VisorSection({ viewingJob, historyEntries, openInVisor }: {
           </Card>
 
           {/* Salud de la proteína */}
+          {bio && (
           <Card>
             <CardHeader className="pb-1">
               <CardTitle className="text-sm flex items-center gap-1.5">
@@ -1322,6 +1336,7 @@ function VisorSection({ viewingJob, historyEntries, openInVisor }: {
               </div>
             </CardContent>
           </Card>
+          )}
 
           {/* HPC */}
           {a && (

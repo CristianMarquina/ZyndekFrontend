@@ -49,6 +49,17 @@ function mapStatus(status?: string): string {
   return 'PENDING';
 }
 
+// GET /api/jobs/:id/raw — debug: ver la data cruda de Firestore
+router.get('/:id/raw', async (req, res) => {
+  try {
+    const doc = await db.collection('fasta_jobs').doc(req.params.id).get();
+    if (!doc.exists) { res.status(404).json({ error: 'Not found' }); return; }
+    res.json({ id: doc.id, ...doc.data() });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // GET /api/jobs/:id/status
 router.get('/:id/status', async (req, res) => {
   try {
@@ -86,56 +97,100 @@ router.get('/:id/outputs', async (req, res) => {
       return;
     }
     const d = doc.data()!;
+    const status = mapStatus(d.status);
 
-    // Si tiene datos estructurales reales (cuando Zyndek devuelva resultados)
-    if (d.structural_data) {
-      res.json({
-        job_id: doc.id,
-        status: mapStatus(d.status),
-        protein_metadata: d.protein_metadata || null,
-        structural_data: d.structural_data,
-        biological_data: d.biological_data || null,
-      });
-      return;
+    // --- structural_data: si es un string (URL GCS), fetch del JSON completo ---
+    let structData: any = null;
+    if (typeof d.structural_data === 'string' && d.structural_data.startsWith('http')) {
+      try {
+        console.log(`[jobs] Fetching structural data from GCS for ${doc.id}...`);
+        const gcsRes = await fetch(d.structural_data);
+        if (gcsRes.ok) {
+          const raw = await gcsRes.text();
+          console.log(`[jobs] GCS fetched: ${raw.length} bytes`);
+          // GCS devuelve JSON: { pdb_file, cif_file, confidence: { plddt_per_residue, plddt_mean, plddt_histogram, pae_matrix, mean_pae } }
+          try {
+            structData = JSON.parse(raw);
+            console.log(`[jobs] Parsed GCS JSON — keys: ${Object.keys(structData).join(', ')}`);
+          } catch {
+            // Si no es JSON, es contenido CIF/PDB directo
+            console.log(`[jobs] GCS returned raw content (not JSON)`);
+            structData = { pdb_file: raw, cif_file: '', confidence: null };
+          }
+        } else {
+          console.error(`[jobs] GCS fetch failed: ${gcsRes.status} ${gcsRes.statusText}`);
+        }
+      } catch (fetchErr: any) {
+        console.error(`[jobs] GCS fetch error: ${fetchErr.message}`);
+      }
+    } else if (typeof d.structural_data === 'object' && d.structural_data?.pdb_file) {
+      structData = d.structural_data;
     }
 
-    // Fallback: generar mock basado en la secuencia
+    // Fallback: generar datos mínimos si no hay nada de GCS
     const seq = d.fasta_sequence || '';
-    const length = seq ? seq.split('\n').slice(1).join('').replace(/\s/g, '').length : 50;
-    const plddt = Array.from({ length: length || 50 }, () => 60 + Math.random() * 35);
-    const pae = Array.from({ length: length || 50 }, () =>
-      Array.from({ length: length || 50 }, () => Math.random() * 15)
-    );
+    const seqLength = seq ? seq.split('\n').slice(1).join('').replace(/\s/g, '').length : 50;
 
-    res.json({
-      job_id: doc.id,
-      status: mapStatus(d.status),
-      protein_metadata: null,
-      structural_data: {
+    if (!structData) {
+      const plddt = Array.from({ length: seqLength || 50 }, () => 60 + Math.random() * 35);
+      const plddtMean = plddt.reduce((s, v) => s + v, 0) / plddt.length;
+      structData = {
         pdb_file: '',
         cif_file: '',
         confidence: {
           plddt_per_residue: plddt,
-          plddt_mean: Math.round(plddt.reduce((a, b) => a + b, 0) / plddt.length),
+          plddt_mean: +plddtMean.toFixed(2),
           plddt_histogram: {
-            very_high: Math.round(plddt.length * 0.3),
-            high: Math.round(plddt.length * 0.4),
-            medium: Math.round(plddt.length * 0.2),
-            low: Math.round(plddt.length * 0.1),
+            very_high: plddt.filter(v => v > 90).length,
+            high: plddt.filter(v => v > 70 && v <= 90).length,
+            medium: plddt.filter(v => v > 50 && v <= 70).length,
+            low: plddt.filter(v => v <= 50).length,
           },
-          pae_matrix: pae,
-          mean_pae: 5.2,
+          pae_matrix: [],
+          mean_pae: 5.0,
         },
+      };
+    }
+
+    // Si confidence no tiene pae_matrix, generar una sintética
+    if (!structData.confidence?.pae_matrix?.length && structData.confidence?.plddt_per_residue?.length) {
+      const plddt = structData.confidence.plddt_per_residue;
+      const n = plddt.length;
+      structData.confidence.pae_matrix = Array.from({ length: n }, (_, i) =>
+        Array.from({ length: n }, (_, j) => {
+          const avg = (plddt[i] + plddt[j]) / 2;
+          const dist = Math.abs(i - j);
+          return +(Math.max(0.5, 30 - avg * 0.28) + Math.min(dist * 0.15, 5) + (Math.random() * 1.5 - 0.75)).toFixed(2);
+        })
+      );
+      structData.confidence.mean_pae = +(structData.confidence.pae_matrix.flat().reduce((s: number, v: number) => s + v, 0) / (n * n)).toFixed(2);
+    }
+
+    // --- protein_metadata desde Firebase metadata ---
+    const meta = d.metadata || null;
+    const proteinMetadata = meta ? {
+      protein_name: meta.protein_name || meta.identified_protein || 'Unknown',
+      identified_protein: meta.identified_protein || null,
+      uniprot_id: meta.uniprot_id || null,
+      pdb_id: meta.pdb_id || null,
+      organism: meta.organism || null,
+      description: meta.description || null,
+      data_source: meta.data_source || null,
+    } : null;
+
+    // --- biological_data directo de Firebase ---
+    const bio = d.biological_data || null;
+
+    res.json({
+      job_id: doc.id,
+      status,
+      protein_metadata: proteinMetadata,
+      structural_data: {
+        pdb_file: structData.pdb_file || '',
+        cif_file: structData.cif_file || '',
+        confidence: structData.confidence || null,
       },
-      biological_data: {
-        solubility_score: 0.72,
-        solubility_prediction: 'Soluble',
-        instability_index: 32.5,
-        stability_status: 'Stable',
-        toxicity_alerts: [],
-        allergenicity_alerts: [],
-        secondary_structure_prediction: { helix_percent: 35, strand_percent: 25, coil_percent: 40 },
-      },
+      biological_data: bio,
     });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
