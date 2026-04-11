@@ -7,11 +7,12 @@ import {
   WifiOff, Download,
   Gauge, HardDrive, Activity, Droplets, Shield, Menu,
   HelpCircle, Hourglass, Terminal, Sparkles, FileDown,
-  CircleDot, Beaker, RotateCw, LogOut, PanelLeftClose, PanelLeft
+  CircleDot, Beaker, RotateCw, LogOut, PanelLeftClose, PanelLeft,
+  GitCompareArrows, ArrowLeftRight
 } from 'lucide-react';
 import AiChat from '../components/AiChat';
 import {
-  submitJob, getProteinSamples, getProteins, getJobStatus,
+  submitJob, getProteins, getJobStatus,
   getJobOutputs, getJobAccounting, checkHealth, getProteinDetail, getJobs
 } from '../api/client';
 import {
@@ -35,7 +36,7 @@ import { TooltipProvider, Tooltip, TooltipTrigger, TooltipContent } from '../com
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 //  TYPES
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-type Section = 'ingesta' | 'radar' | 'visor' | 'catalog' | 'history';
+type Section = 'ingesta' | 'radar' | 'visor' | 'catalog' | 'history' | 'comparar';
 
 interface ViewingJob {
   jobId: string;
@@ -87,7 +88,7 @@ export default function FullDashboard({ user, onLogout }: DashboardProps) {
   const queryClient = useQueryClient();
   const [section, setSection] = useState<Section>(() => {
     const saved = localStorage.getItem('localfold_section');
-    return (saved && ['ingesta', 'radar', 'visor', 'catalog', 'history'].includes(saved)) ? saved as Section : 'ingesta';
+    return (saved && ['ingesta', 'radar', 'visor', 'catalog', 'history', 'comparar'].includes(saved)) ? saved as Section : 'ingesta';
   });
   const [sidebarOpen, setSidebarOpen] = useState(() => {
     const saved = localStorage.getItem('localfold_sidebar');
@@ -152,6 +153,7 @@ export default function FullDashboard({ user, onLogout }: DashboardProps) {
     { key: 'ingesta' as Section, label: 'Ingesta', icon: Send, desc: 'Nueva predicción' },
     { key: 'radar' as Section, label: 'Radar', icon: Radar, desc: 'Monitor de jobs' },
     { key: 'visor' as Section, label: 'Visor', icon: Eye, desc: 'Resultados 3D' },
+    { key: 'comparar' as Section, label: 'Comparar', icon: GitCompareArrows, desc: 'Lado a lado' },
     { key: 'catalog' as Section, label: 'Catálogo', icon: BookOpen, desc: '22 proteínas' },
     { key: 'history' as Section, label: 'Historial', icon: History, desc: 'Actividad' },
   ];
@@ -361,6 +363,11 @@ export default function FullDashboard({ user, onLogout }: DashboardProps) {
                 openInVisor={openInVisor}
               />
             )}
+            {section === 'comparar' && (
+              <CompararSection
+                historyEntries={mergedEntries}
+              />
+            )}
             {section === 'catalog' && (
               <CatalogSection
                 search={catalogSearch} setSearch={setCatalogSearch}
@@ -394,8 +401,16 @@ export default function FullDashboard({ user, onLogout }: DashboardProps) {
 //  SECTION: INGESTA
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 function IngestaSection({ fastaInput, setFastaInput, filename, setFilename, preset, setPreset, onSubmitted, goToRadar }: any) {
+  const [showHowItWorks, setShowHowItWorks] = useState(false);
+  const [showCatalog, setShowCatalog] = useState(false);
+  const [catalogSearch, setCatalogSearch] = useState('');
   const validation = fastaInput.trim() ? validateFasta(fastaInput) : null;
-  const samplesQuery = useQuery({ queryKey: ['protein-samples'], queryFn: getProteinSamples });
+
+  const catalogQuery = useQuery({
+    queryKey: ['catalog-proteins', catalogSearch],
+    queryFn: () => getProteins(catalogSearch ? { search: catalogSearch } : undefined),
+    enabled: showCatalog,
+  });
 
   const presets = {
     fast:      { label: 'Vista rápida', desc: 'Resultado en minutos — menor precisión', icon: Zap,      gpus: 1, cpus: 4,  memory_gb: 16, max_runtime_seconds: 1800,  color: 'amber' },
@@ -409,7 +424,7 @@ function IngestaSection({ fastaInput, setFastaInput, filename, setFilename, pres
     onSuccess: (data) => {
       addToHistory({
         job_id: data.job_id,
-        fasta_filename: filename,
+        fasta_filename: autoFilename,
         submitted_at: new Date().toISOString(),
         status: 'PENDING',
       });
@@ -418,12 +433,22 @@ function IngestaSection({ fastaInput, setFastaInput, filename, setFilename, pres
     },
   });
 
+  // Auto-generate filename from FASTA header
+  const autoFilename = (() => {
+    const header = fastaInput.trim().split('\n')[0];
+    if (header?.startsWith('>')) {
+      const name = header.slice(1).split(/\s/)[0].replace(/[^a-zA-Z0-9_.-]/g, '_');
+      return name ? `${name}.fasta` : 'proteina.fasta';
+    }
+    return filename || 'proteina.fasta';
+  })();
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!validation?.valid) return;
     submitMutation.mutate({
       fasta_sequence: fastaInput.trim(),
-      fasta_filename: filename,
+      fasta_filename: autoFilename,
       gpus: currentPreset.gpus, cpus: currentPreset.cpus,
       memory_gb: currentPreset.memory_gb, max_runtime_seconds: currentPreset.max_runtime_seconds,
     });
@@ -433,11 +458,21 @@ function IngestaSection({ fastaInput, setFastaInput, filename, setFilename, pres
 
   return (
     <div className="p-6 animate-slide-up">
-      <div className="mb-6">
-        <h2 className="text-xl font-bold text-secondary">Nueva predicción de estructura</h2>
-        <p className="text-sm text-gray-500 mt-1">
-          Introduce una secuencia <SciTooltip term="FASTA">FASTA</SciTooltip> para predecir su estructura 3D con <SciTooltip term="AlphaFold2">AlphaFold2</SciTooltip>
-        </p>
+      <div className="flex items-center justify-between mb-6">
+        <div>
+          <h2 className="text-xl font-bold text-secondary">Nueva predicción de estructura</h2>
+          <p className="text-sm text-gray-500 mt-1">
+            Introduce una secuencia <SciTooltip term="FASTA">FASTA</SciTooltip> para predecir su estructura 3D con <SciTooltip term="AlphaFold2">AlphaFold2</SciTooltip>
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowHowItWorks(true)}
+          className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-primary bg-primary/10 rounded-lg hover:bg-primary/20 transition-colors shrink-0"
+        >
+          <HelpCircle className="w-3.5 h-3.5" />
+          Cómo funciona
+        </button>
       </div>
 
       <form onSubmit={handleSubmit}>
@@ -465,75 +500,19 @@ function IngestaSection({ fastaInput, setFastaInput, filename, setFilename, pres
                   className="w-full h-44 px-4 py-3 border border-gray-200 rounded-lg font-mono text-sm resize-y focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary bg-gray-50/50 placeholder:text-gray-300"
                   spellCheck={false}
                 />
-                {samplesQuery.data && (
-                  <div className="mt-3 pt-3 border-t border-gray-100">
-                    <p className="text-xs text-gray-500 mb-2 flex items-center gap-1"><Zap className="w-3 h-3 text-amber-500" /> Ejemplos rápidos del catálogo:</p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {samplesQuery.data.map((s: any, idx: number) => (
-                        <Button key={s.protein_id || idx} type="button" variant="secondary" size="sm"
-                          onClick={() => { setFastaInput(s.fasta_sequence); setFilename(`${s.protein_name.toLowerCase().replace(/\s+/g, '_')}.fasta`); }}
-                          className="text-xs h-7">
-                          {s.protein_name} <Badge variant="muted" className="ml-1">{s.length} aa</Badge>
-                        </Button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-
-            {/* Nombre archivo */}
-            <Card>
-              <CardContent className="p-4">
-                <label className="text-xs font-semibold text-secondary block mb-1.5">Nombre del archivo</label>
-                <input type="text" value={filename} onChange={(e) => setFilename(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary bg-gray-50/50" />
-              </CardContent>
-            </Card>
-
-            {/* Presets: Vista rápida / Estándar / Alta precisión */}
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="flex items-center gap-2">
-                  <Gauge className="w-4 h-4 text-primary" />
-                  Modo de predicción
-                </CardTitle>
-                <CardDescription>Elige la calidad según tus necesidades — no necesitas configurar nada más</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="grid grid-cols-3 gap-3">
-                  {(Object.entries(presets) as [string, typeof presets.fast][]).map(([key, p]) => {
-                    const isSelected = preset === key;
-                    const PresetIcon = p.icon;
-                    return (
-                      <button
-                        key={key}
-                        type="button"
-                        onClick={() => setPreset(key as any)}
-                        className={`relative p-4 rounded-xl border-2 text-left transition-all ${
-                          isSelected
-                            ? 'border-primary bg-primary/5 shadow-md shadow-primary/10'
-                            : 'border-gray-200 bg-white hover:border-gray-300 hover:shadow-sm'
-                        }`}
-                      >
-                        {isSelected && (
-                          <span className="absolute top-2 right-2">
-                            <CheckCircle2 className="w-4 h-4 text-primary" />
-                          </span>
-                        )}
-                        <PresetIcon className={`w-6 h-6 mb-2 ${isSelected ? 'text-primary' : 'text-gray-400'}`} />
-                        <p className={`text-sm font-semibold ${isSelected ? 'text-primary' : 'text-secondary'}`}>{p.label}</p>
-                        <p className="text-[11px] text-gray-400 mt-1 leading-snug">{p.desc}</p>
-                        <div className="mt-3 pt-2 border-t border-gray-100 space-y-0.5">
-                          <p className="text-[10px] text-gray-400"><span className="font-medium text-gray-500">{p.gpus}</span> GPU · <span className="font-medium text-gray-500">{p.cpus}</span> CPUs</p>
-                          <p className="text-[10px] text-gray-400"><span className="font-medium text-gray-500">{p.memory_gb}</span> GB RAM · <span className="font-medium text-gray-500">{Math.round(p.max_runtime_seconds / 60)}</span> min máx</p>
-                        </div>
-                      </button>
-                    );
-                  })}
+                <div className="mt-3 pt-3 border-t border-gray-100">
+                  <Button type="button" variant="secondary" size="sm" onClick={() => setShowCatalog(true)} className="text-xs h-7 gap-1.5">
+                    <BookOpen className="w-3 h-3" /> Buscar en catálogo
+                  </Button>
                 </div>
               </CardContent>
             </Card>
+
+            <Button type="submit" disabled={!validation?.valid || submitMutation.isPending} className="w-full h-12 text-base shadow-lg shadow-primary/20">
+              {submitMutation.isPending
+                ? <><Loader2 className="w-5 h-5 animate-spin" /> Enviando al supercomputador...</>
+                : <><Send className="w-5 h-5" /> Predecir estructura 3D</>}
+            </Button>
 
             {submitMutation.isError && (
               <Card className="border-red-200 bg-red-50">
@@ -560,69 +539,161 @@ function IngestaSection({ fastaInput, setFastaInput, filename, setFilename, pres
                 </CardContent>
               </Card>
             )}
-
-            <Button type="submit" disabled={!validation?.valid || submitMutation.isPending} className="w-full h-12 text-base shadow-lg shadow-primary/20">
-              {submitMutation.isPending
-                ? <><Loader2 className="w-5 h-5 animate-spin" /> Enviando al supercomputador...</>
-                : <><Send className="w-5 h-5" /> Predecir estructura 3D</>}
-            </Button>
           </div>
 
-          <div className="space-y-4">
-            <Card className="bg-gradient-to-br from-primary/5 to-blue-50 border-primary/15">
-              <CardHeader>
-                <CardTitle className="text-primary flex items-center gap-1.5"><Sparkles className="w-4 h-4" /> Cómo funciona</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <ol className="text-xs text-gray-600 space-y-3">
-                  {[
-                    'Pega tu secuencia FASTA o selecciona del catálogo',
-                    'El sistema encola tu trabajo en el supercomputador via Slurm',
-                    'Observa el progreso en tiempo real en el Radar',
-                    'Explora la estructura 3D y métricas de confianza en el Visor',
-                  ].map((step, i) => (
-                    <li key={i} className="flex gap-2.5">
-                      <span className="w-5 h-5 rounded-full bg-primary text-white flex items-center justify-center text-[10px] shrink-0 font-bold">{i + 1}</span>
-                      {step}
-                    </li>
-                  ))}
-                </ol>
-              </CardContent>
-            </Card>
+          {/* Lateral — Modo de predicción */}
+          <div className="space-y-3">
+            <div>
+              <h3 className="text-sm font-semibold text-secondary flex items-center gap-2">
+                <Gauge className="w-4 h-4 text-primary" />
+                Modo de predicción
+              </h3>
+              <p className="text-[11px] text-gray-400 mt-0.5">Elige la calidad según tus necesidades</p>
+            </div>
 
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-1.5"><HelpCircle className="w-4 h-4 text-gray-400" /> Glosario para biólogos</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <dl className="text-xs space-y-3">
-                  {[
-                    { term: 'FASTA', def: 'Formato de secuencia: cabecera (>) + cadena de aminoácidos.' },
-                    { term: 'pLDDT', def: 'Confianza local (0-100). >70 = fiable. Azul = alta, naranja = baja.' },
-                    { term: 'PAE', def: 'Mapa de error entre residuos. Bloques azules = dominios definidos.' },
-                    { term: 'PDB', def: 'Fichero con coordenadas 3D atómicas de la estructura.' },
-                  ].map((item) => (
-                    <div key={item.term}>
-                      <dt className="font-semibold text-secondary">{item.term}</dt>
-                      <dd className="text-gray-500 mt-0.5">{item.def}</dd>
+            {(Object.entries(presets) as [string, typeof presets.fast][]).map(([key, p]) => {
+              const isSelected = preset === key;
+              const PresetIcon = p.icon;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setPreset(key as any)}
+                  className={`w-full relative p-3.5 rounded-xl border-2 text-left transition-all ${
+                    isSelected
+                      ? 'border-primary bg-primary/5 shadow-md shadow-primary/10'
+                      : 'border-gray-200 bg-white hover:border-gray-300 hover:shadow-sm'
+                  }`}
+                >
+                  {isSelected && (
+                    <span className="absolute top-2.5 right-2.5">
+                      <CheckCircle2 className="w-4 h-4 text-primary" />
+                    </span>
+                  )}
+                  <div className="flex items-center gap-2.5">
+                    <PresetIcon className={`w-5 h-5 shrink-0 ${isSelected ? 'text-primary' : 'text-gray-400'}`} />
+                    <div>
+                      <p className={`text-sm font-semibold ${isSelected ? 'text-primary' : 'text-secondary'}`}>{p.label}</p>
+                      <p className="text-[11px] text-gray-400 leading-snug">{p.desc}</p>
                     </div>
-                  ))}
-                </dl>
-              </CardContent>
-            </Card>
-
-            <Card className="border-blue-100 bg-blue-50/50">
-              <CardContent className="p-4 flex items-start gap-2.5">
-                <Info className="w-4 h-4 text-blue-500 mt-0.5 shrink-0" />
-                <p className="text-xs text-blue-700 leading-relaxed">
-                  Modo <strong>{currentPreset.label}</strong>: {currentPreset.gpus} <SciTooltip term="GPU A100">GPU A100</SciTooltip>, {currentPreset.cpus} CPUs, {currentPreset.memory_gb} GB RAM.
-                  Puedes cambiar el modo arriba según necesites.
-                </p>
-              </CardContent>
-            </Card>
+                  </div>
+                  <div className="mt-2 pt-2 border-t border-gray-100 flex gap-3 text-[10px] text-gray-400">
+                    <span><span className="font-medium text-gray-500">{p.gpus}</span> GPU · <span className="font-medium text-gray-500">{p.cpus}</span> CPUs</span>
+                    <span><span className="font-medium text-gray-500">{p.memory_gb}</span> GB · <span className="font-medium text-gray-500">{Math.round(p.max_runtime_seconds / 60)}</span> min máx</span>
+                  </div>
+                </button>
+              );
+            })}
           </div>
         </div>
       </form>
+
+      {/* Modal — Cómo funciona */}
+      {showHowItWorks && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/40" onClick={() => setShowHowItWorks(false)} />
+          <div className="relative bg-white rounded-2xl shadow-xl max-w-lg w-full p-6 max-h-[85vh] overflow-y-auto">
+            <button onClick={() => setShowHowItWorks(false)} className="absolute top-4 right-4 p-1 text-gray-400 hover:text-gray-600 transition-colors">
+              <XCircle className="w-5 h-5" />
+            </button>
+
+            <h2 className="text-lg font-bold text-secondary mb-4">¿Cómo funciona?</h2>
+
+            <ol className="text-sm text-gray-600 space-y-4">
+              {[
+                { title: 'Introduce tu secuencia', desc: 'Pega una secuencia en formato FASTA con el encabezado (>) y la secuencia de aminoácidos, o selecciona un ejemplo del catálogo.' },
+                { title: 'Elige el modo de predicción', desc: 'Selecciona Vista rápida, Estándar o Alta precisión según cuánta calidad y tiempo necesites.' },
+                { title: 'Se encola en el supercomputador', desc: 'Tu secuencia se procesa con AlphaFold2 en GPUs NVIDIA A100 a través de Slurm, asignando los recursos del modo elegido.' },
+                { title: 'Visualiza los resultados', desc: 'Obtén la estructura 3D interactiva, métricas de confianza (pLDDT, PAE) y descarga los archivos PDB/CIF.' },
+              ].map((step, i) => (
+                <li key={i} className="flex gap-3">
+                  <span className="w-7 h-7 rounded-full bg-primary/10 text-primary flex items-center justify-center text-xs font-bold shrink-0">{i + 1}</span>
+                  <div>
+                    <p className="font-semibold text-secondary">{step.title}</p>
+                    <p className="text-xs text-gray-500 mt-0.5">{step.desc}</p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+
+            <div className="mt-5 p-3 bg-blue-50 rounded-lg text-xs text-blue-700">
+              <strong>Tip:</strong> Si no sabes qué secuencia usar, prueba uno de los ejemplos rápidos del catálogo.
+            </div>
+
+            <button onClick={() => setShowHowItWorks(false)} className="mt-4 w-full py-2 text-sm font-medium text-primary bg-primary/10 rounded-lg hover:bg-primary/20 transition-colors">
+              Entendido
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Modal — Buscar en catálogo */}
+      {showCatalog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/40" onClick={() => setShowCatalog(false)} />
+          <div className="relative bg-white rounded-2xl shadow-xl max-w-lg w-full p-6 max-h-[85vh] overflow-y-auto">
+            <button onClick={() => setShowCatalog(false)} className="absolute top-4 right-4 p-1 text-gray-400 hover:text-gray-600 transition-colors">
+              <XCircle className="w-5 h-5" />
+            </button>
+
+            <h2 className="text-lg font-bold text-secondary mb-1">Catálogo de proteínas</h2>
+            <p className="text-xs text-gray-400 mb-3">22 proteínas con metadata real (UniProt, PDB) — click para cargar en Ingesta</p>
+
+            <input
+              type="text"
+              value={catalogSearch}
+              onChange={(e) => setCatalogSearch(e.target.value)}
+              placeholder="Buscar proteína..."
+              className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary mb-3"
+              autoFocus
+            />
+
+            <div className="space-y-1 max-h-[50vh] overflow-y-auto">
+              {catalogQuery.isLoading && (
+                <div className="flex items-center justify-center py-8 text-gray-400 text-sm">
+                  <Loader2 className="w-4 h-4 animate-spin mr-2" /> Cargando catálogo...
+                </div>
+              )}
+              {catalogQuery.data?.length === 0 && (
+                <p className="text-center text-sm text-gray-400 py-6">No se encontraron proteínas</p>
+              )}
+              {catalogQuery.data?.map((p: any) => (
+                <button
+                  key={p.protein_id}
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      const detail = await getProteinDetail(p.protein_id);
+                      setFastaInput(detail.fasta_ready);
+                      setFilename(`${p.protein_id}.fasta`);
+                    } catch {
+                      if (p.fasta_ready) {
+                        setFastaInput(p.fasta_ready);
+                        setFilename(`${p.protein_id}.fasta`);
+                      }
+                    }
+                    setShowCatalog(false);
+                    setCatalogSearch('');
+                  }}
+                  className="w-full text-left px-3 py-2.5 rounded-lg hover:bg-primary/5 border border-transparent hover:border-gray-200 transition-colors group"
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-secondary group-hover:text-primary truncate">{p.protein_name}</p>
+                      <p className="text-[11px] text-gray-400 truncate">{p.organism} · {p.category}</p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                      {p.uniprot_id && <span className="text-[9px] font-mono bg-blue-50 text-blue-600 px-1.5 py-0.5 rounded">{p.uniprot_id}</span>}
+                      {p.pdb_id && <span className="text-[9px] font-mono bg-green-50 text-green-600 px-1.5 py-0.5 rounded">{p.pdb_id}</span>}
+                      <Badge variant="muted" className="text-[10px]">{p.length} aa</Badge>
+                    </div>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -1385,6 +1456,373 @@ function VisorSection({ viewingJob, historyEntries, openInVisor }: {
             </CardContent>
           </Card>
         </div>
+      </div>
+    </div>
+  );
+}
+
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+//  SECTION: COMPARAR
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+function CompararSection({ historyEntries }: { historyEntries: HistoryEntry[] }) {
+  const queryClient = useQueryClient();
+  const completedJobs = historyEntries.filter(h => h.status === 'COMPLETED');
+
+  const [leftId, setLeftId] = useState<string | null>(null);
+  const [rightId, setRightId] = useState<string | null>(null);
+
+  const leftQuery = useQuery({
+    queryKey: ['compare-outputs', leftId],
+    queryFn: async () => {
+      const [outputs, accounting] = await Promise.all([
+        queryClient.fetchQuery({ queryKey: ['job-outputs', leftId], queryFn: () => getJobOutputs(leftId!) }),
+        queryClient.fetchQuery({ queryKey: ['job-accounting', leftId], queryFn: () => getJobAccounting(leftId!) }),
+      ]);
+      return { outputs, accounting };
+    },
+    enabled: !!leftId,
+  });
+
+  const rightQuery = useQuery({
+    queryKey: ['compare-outputs', rightId],
+    queryFn: async () => {
+      const [outputs, accounting] = await Promise.all([
+        queryClient.fetchQuery({ queryKey: ['job-outputs', rightId], queryFn: () => getJobOutputs(rightId!) }),
+        queryClient.fetchQuery({ queryKey: ['job-accounting', rightId], queryFn: () => getJobAccounting(rightId!) }),
+      ]);
+      return { outputs, accounting };
+    },
+    enabled: !!rightId,
+  });
+
+  const swapSides = () => {
+    const tmp = leftId;
+    setLeftId(rightId);
+    setRightId(tmp);
+  };
+
+  if (completedJobs.length < 2) {
+    return (
+      <div className="p-6 animate-slide-up">
+        <div className="mb-5">
+          <h2 className="text-xl font-bold text-secondary flex items-center gap-2">
+            <GitCompareArrows className="w-5 h-5 text-primary" />
+            Comparar predicciones
+          </h2>
+          <p className="text-sm text-gray-500 mt-1">Compara dos estructuras lado a lado para analizar diferencias</p>
+        </div>
+        <Card>
+          <CardContent className="p-12 text-center">
+            <div className="w-16 h-16 rounded-2xl bg-gray-100 flex items-center justify-center mx-auto mb-4">
+              <GitCompareArrows className="w-8 h-8 text-gray-300" />
+            </div>
+            <p className="font-medium text-gray-500">Necesitas al menos 2 predicciones completadas</p>
+            <p className="text-sm text-gray-400 mt-1">
+              {completedJobs.length === 0
+                ? 'Aún no tienes ningún resultado. Envía tu primera predicción en Ingesta.'
+                : `Tienes ${completedJobs.length} resultado. Envía otra predicción para poder comparar.`}
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  const renderSelector = (side: 'left' | 'right', selectedId: string | null, setId: (id: string | null) => void, otherId: string | null) => (
+    <select
+      value={selectedId || ''}
+      onChange={(e) => setId(e.target.value || null)}
+      className="flex-1 px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary shadow-sm"
+    >
+      <option value="">Selecciona {side === 'left' ? 'proteína A' : 'proteína B'}...</option>
+      {completedJobs.map((job) => (
+        <option key={job.job_id} value={job.job_id} disabled={job.job_id === otherId}>
+          {job.protein_name || job.fasta_filename} ({job.job_id.slice(-8)})
+        </option>
+      ))}
+    </select>
+  );
+
+  const renderCompareCard = (data: { outputs: JobOutputsResponse; accounting: JobAccountingResponse } | undefined, isLoading: boolean, label: string) => {
+    if (isLoading) return (
+      <div className="flex-1">
+        <Card className="h-full"><CardContent className="p-8 text-center">
+          <Loader2 className="w-6 h-6 animate-spin text-primary mx-auto mb-2" />
+          <p className="text-xs text-gray-400">Cargando {label}...</p>
+        </CardContent></Card>
+      </div>
+    );
+
+    if (!data) return (
+      <div className="flex-1">
+        <Card className="h-full border-dashed"><CardContent className="p-8 text-center">
+          <div className="w-12 h-12 rounded-xl bg-gray-100 flex items-center justify-center mx-auto mb-3">
+            <Eye className="w-6 h-6 text-gray-300" />
+          </div>
+          <p className="text-sm text-gray-400">Selecciona {label}</p>
+        </CardContent></Card>
+      </div>
+    );
+
+    const o = data.outputs;
+    const a = data.accounting;
+    const conf = o.structural_data?.confidence;
+    const bio = o.biological_data;
+    const meta = o.protein_metadata;
+
+    if (!conf) return (
+      <div className="flex-1">
+        <Card className="h-full"><CardContent className="p-8 text-center">
+          <AlertTriangle className="w-6 h-6 text-amber-400 mx-auto mb-2" />
+          <p className="text-xs text-gray-500">Datos no disponibles</p>
+        </CardContent></Card>
+      </div>
+    );
+
+    const total = Object.values(conf.plddt_histogram).reduce((s, v) => s + v, 0) || 1;
+
+    return (
+      <div className="flex-1 space-y-3 min-w-0">
+        {/* Header proteína */}
+        {meta && (
+          <Card>
+            <CardContent className="p-3">
+              <div className="flex items-center gap-2">
+                <FlaskConical className="w-4 h-4 text-primary shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-secondary truncate">{meta.protein_name}</p>
+                  <p className="text-[10px] text-gray-400 truncate">{meta.organism} · {meta.uniprot_id} · PDB:{meta.pdb_id}</p>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* 3D Viewer */}
+        <Card>
+          <CardContent className="p-2">
+            <MolViewer pdbData={o.structural_data.pdb_file} plddtPerResidue={conf.plddt_per_residue} height={280} />
+          </CardContent>
+        </Card>
+
+        {/* Confianza */}
+        <Card>
+          <CardHeader className="pb-1 pt-3 px-4">
+            <CardTitle className="text-xs flex items-center gap-1.5">
+              <SciTooltip term="pLDDT">pLDDT</SciTooltip>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="px-4 pb-3">
+            <div className="flex items-center gap-2 mb-2">
+              <div className="w-9 h-9 rounded-xl flex items-center justify-center text-white font-bold text-sm shadow"
+                style={{ backgroundColor: getPlddtColor(conf.plddt_mean) }}>
+                {conf.plddt_mean.toFixed(0)}
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-secondary">pLDDT: {conf.plddt_mean.toFixed(1)}</p>
+                <p className="text-[10px] text-gray-400">PAE medio: {conf.mean_pae.toFixed(1)} Å</p>
+              </div>
+            </div>
+            {([
+              { key: 'very_high' as const, label: '>90', color: '#0053d6' },
+              { key: 'high' as const, label: '70-90', color: '#65cbf3' },
+              { key: 'medium' as const, label: '50-70', color: '#ffdb13' },
+              { key: 'low' as const, label: '<50', color: '#ff7d45' },
+            ]).map((r) => {
+              const count = conf.plddt_histogram[r.key];
+              const pct = total > 0 ? (count / total) * 100 : 0;
+              return (
+                <div key={r.key} className="mb-1.5">
+                  <div className="flex justify-between text-[10px] mb-0.5">
+                    <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm" style={{ backgroundColor: r.color }} />{r.label}</span>
+                    <span className="font-medium text-secondary">{count} ({pct.toFixed(0)}%)</span>
+                  </div>
+                  <div className="w-full bg-gray-100 rounded-full h-1"><div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: r.color }} /></div>
+                </div>
+              );
+            })}
+          </CardContent>
+        </Card>
+
+        {/* Salud biológica */}
+        {bio && (
+          <Card>
+            <CardHeader className="pb-1 pt-3 px-4">
+              <CardTitle className="text-xs flex items-center gap-1.5">
+                <Activity className="w-3 h-3 text-primary" /> Datos biológicos
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="px-4 pb-3">
+              <div className="space-y-1.5">
+                <CompactMetric label="Solubilidad" value={`${bio.solubility_score.toFixed(0)}/100`} sub={bio.solubility_prediction}
+                  color={bio.solubility_score > 50 ? 'green' : bio.solubility_score > 30 ? 'yellow' : 'red'} />
+                <CompactMetric label="Estabilidad" value={bio.instability_index.toFixed(1)} sub={bio.stability_status}
+                  color={bio.instability_index < 40 ? 'green' : bio.instability_index < 60 ? 'yellow' : 'red'} />
+                <CompactMetric label="Toxicidad"
+                  value={bio.toxicity_alerts.length > 0 ? `${bio.toxicity_alerts.length} alerta${bio.toxicity_alerts.length > 1 ? 's' : ''}` : 'Sin alertas'}
+                  color={bio.toxicity_alerts.length > 0 ? 'yellow' : 'green'} />
+                <CompactMetric label="Alergenicidad"
+                  value={bio.allergenicity_alerts.length > 0 ? `${bio.allergenicity_alerts.length} alerta${bio.allergenicity_alerts.length > 1 ? 's' : ''}` : 'Sin alertas'}
+                  color={bio.allergenicity_alerts.length > 0 ? 'red' : 'green'} />
+              </div>
+              <div className="mt-2 pt-2 border-t border-gray-100">
+                <div className="flex gap-0.5 h-2 rounded-full overflow-hidden">
+                  <div className="bg-red-500 rounded-l-full" style={{ width: `${bio.secondary_structure_prediction.helix_percent}%` }} />
+                  <div className="bg-blue-500" style={{ width: `${bio.secondary_structure_prediction.strand_percent}%` }} />
+                  <div className="bg-gray-300 rounded-r-full" style={{ width: `${bio.secondary_structure_prediction.coil_percent}%` }} />
+                </div>
+                <div className="flex justify-between mt-1 text-[8px] text-gray-400">
+                  <span>α {bio.secondary_structure_prediction.helix_percent.toFixed(0)}%</span>
+                  <span>β {bio.secondary_structure_prediction.strand_percent.toFixed(0)}%</span>
+                  <span>Coil {bio.secondary_structure_prediction.coil_percent.toFixed(0)}%</span>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* HPC */}
+        {a && (
+          <Card>
+            <CardHeader className="pb-1 pt-3 px-4">
+              <CardTitle className="text-xs"><SciTooltip term="HPC">HPC</SciTooltip></CardTitle>
+            </CardHeader>
+            <CardContent className="px-4 pb-3">
+              <div className="grid grid-cols-2 gap-1.5">
+                <div className="p-1.5 bg-blue-50 rounded text-center">
+                  <p className="text-[10px] font-bold text-blue-700">{a.accounting.cpu_hours.toFixed(4)}</p>
+                  <p className="text-[8px] text-blue-500">CPU h</p>
+                </div>
+                <div className="p-1.5 bg-purple-50 rounded text-center">
+                  <p className="text-[10px] font-bold text-purple-700">{a.accounting.gpu_hours.toFixed(4)}</p>
+                  <p className="text-[8px] text-purple-500">GPU h</p>
+                </div>
+              </div>
+              {a.sequence_properties && (
+                <div className="mt-1.5 text-[9px] text-gray-400 flex gap-2">
+                  <span>{a.sequence_properties.length} aa</span>
+                  <span>{a.sequence_properties.molecular_weight_kda.toFixed(1)} kDa</span>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        )}
+      </div>
+    );
+  };
+
+  // Summary comparison table (only when both loaded)
+  const renderDiffSummary = () => {
+    if (!leftQuery.data || !rightQuery.data) return null;
+    const L = leftQuery.data;
+    const R = rightQuery.data;
+    const cL = L.outputs.structural_data.confidence;
+    const cR = R.outputs.structural_data.confidence;
+    const bL = L.outputs.biological_data;
+    const bR = R.outputs.biological_data;
+
+    const rows = [
+      { label: 'pLDDT medio', left: cL.plddt_mean.toFixed(1), right: cR.plddt_mean.toFixed(1), better: cL.plddt_mean > cR.plddt_mean ? 'left' : cR.plddt_mean > cL.plddt_mean ? 'right' : 'tie' },
+      { label: 'PAE medio (Å)', left: cL.mean_pae.toFixed(1), right: cR.mean_pae.toFixed(1), better: cL.mean_pae < cR.mean_pae ? 'left' : cR.mean_pae < cL.mean_pae ? 'right' : 'tie' },
+      { label: 'Solubilidad', left: `${bL.solubility_score.toFixed(0)}/100`, right: `${bR.solubility_score.toFixed(0)}/100`, better: bL.solubility_score > bR.solubility_score ? 'left' : bR.solubility_score > bL.solubility_score ? 'right' : 'tie' },
+      { label: 'Estabilidad (índice)', left: bL.instability_index.toFixed(1), right: bR.instability_index.toFixed(1), better: bL.instability_index < bR.instability_index ? 'left' : bR.instability_index < bL.instability_index ? 'right' : 'tie' },
+      { label: 'Alertas toxicidad', left: String(bL.toxicity_alerts.length), right: String(bR.toxicity_alerts.length), better: bL.toxicity_alerts.length < bR.toxicity_alerts.length ? 'left' : bR.toxicity_alerts.length < bL.toxicity_alerts.length ? 'right' : 'tie' },
+      { label: 'Hélice α (%)', left: bL.secondary_structure_prediction.helix_percent.toFixed(0), right: bR.secondary_structure_prediction.helix_percent.toFixed(0), better: 'tie' as const },
+      { label: 'Lámina β (%)', left: bL.secondary_structure_prediction.strand_percent.toFixed(0), right: bR.secondary_structure_prediction.strand_percent.toFixed(0), better: 'tie' as const },
+      { label: 'GPU hours', left: L.accounting.accounting.gpu_hours.toFixed(4), right: R.accounting.accounting.gpu_hours.toFixed(4), better: L.accounting.accounting.gpu_hours < R.accounting.accounting.gpu_hours ? 'left' : R.accounting.accounting.gpu_hours < L.accounting.accounting.gpu_hours ? 'right' : 'tie' },
+    ];
+
+    const nameL = L.outputs.protein_metadata?.protein_name || 'Proteína A';
+    const nameR = R.outputs.protein_metadata?.protein_name || 'Proteína B';
+
+    return (
+      <Card className="mt-4">
+        <CardHeader className="pb-2">
+          <CardTitle className="flex items-center gap-2 text-sm">
+            <ArrowLeftRight className="w-4 h-4 text-primary" />
+            Resumen comparativo
+          </CardTitle>
+          <CardDescription className="text-xs">{nameL} vs {nameR} — el fondo verde indica la mejor métrica</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-gray-200">
+                  <th className="text-left py-2 px-2 text-gray-500 font-medium">Métrica</th>
+                  <th className="text-center py-2 px-2 text-gray-500 font-medium">{nameL}</th>
+                  <th className="text-center py-2 px-2 text-gray-500 font-medium">{nameR}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr key={row.label} className="border-b border-gray-50 hover:bg-gray-50/50">
+                    <td className="py-1.5 px-2 text-gray-600">{row.label}</td>
+                    <td className={`py-1.5 px-2 text-center font-semibold ${row.better === 'left' ? 'text-green-700 bg-green-50' : 'text-secondary'}`}>
+                      {row.left}
+                    </td>
+                    <td className={`py-1.5 px-2 text-center font-semibold ${row.better === 'right' ? 'text-green-700 bg-green-50' : 'text-secondary'}`}>
+                      {row.right}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </CardContent>
+      </Card>
+    );
+  };
+
+  return (
+    <div className="p-6 animate-slide-up">
+      <div className="mb-5">
+        <h2 className="text-xl font-bold text-secondary flex items-center gap-2">
+          <GitCompareArrows className="w-5 h-5 text-primary" />
+          Comparar predicciones
+        </h2>
+        <p className="text-sm text-gray-500 mt-1">
+          Compara dos resultados lado a lado — estructura 3D, confianza y propiedades biológicas
+        </p>
+      </div>
+
+      {/* Selectors */}
+      <div className="flex items-center gap-3 mb-5">
+        {renderSelector('left', leftId, setLeftId, rightId)}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button onClick={swapSides} disabled={!leftId && !rightId}
+              className="p-2 rounded-lg bg-gray-100 hover:bg-primary/10 hover:text-primary text-gray-400 transition-colors disabled:opacity-30 shrink-0">
+              <ArrowLeftRight className="w-4 h-4" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>Intercambiar lados</TooltipContent>
+        </Tooltip>
+        {renderSelector('right', rightId, setRightId, leftId)}
+      </div>
+
+      {/* Side by side */}
+      <div className="flex gap-4">
+        {renderCompareCard(leftQuery.data, leftQuery.isLoading && !!leftId, 'proteína A')}
+        {renderCompareCard(rightQuery.data, rightQuery.isLoading && !!rightId, 'proteína B')}
+      </div>
+
+      {/* Diff summary table */}
+      {renderDiffSummary()}
+    </div>
+  );
+}
+
+function CompactMetric({ label, value, sub, color }: { label: string; value: string; sub?: string; color: string }) {
+  const dotColor = color === 'green' ? 'bg-green-500' : color === 'yellow' ? 'bg-amber-500' : 'bg-red-500';
+  return (
+    <div className="flex items-center gap-2 py-0.5">
+      <span className={`w-2 h-2 rounded-full ${dotColor} shrink-0`} />
+      <span className="text-[10px] text-gray-500 flex-1">{label}</span>
+      <div className="text-right">
+        <span className="text-[10px] font-semibold text-secondary">{value}</span>
+        {sub && <span className="text-[9px] text-gray-400 ml-1 capitalize">{sub}</span>}
       </div>
     </div>
   );
