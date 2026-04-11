@@ -1,5 +1,6 @@
-import { API_BASE_URL } from './config';
+//import { API_BASE_URL } from './config';
 import { auth } from '../firebase';
+import { API_BASE_URL, CESGA_API_URL } from './config';
 import type {
   JobSubmitRequest,
   JobSubmitResponse,
@@ -38,6 +39,19 @@ async function fetchApi<T>(endpoint: string, options?: RequestInit): Promise<T> 
 }
 
 // Submit → backend → Zyndek (requires auth)
+// Fetch directo a la API CESGA (proteínas)
+async function fetchCesga<T>(endpoint: string): Promise<T> {
+  const res = await fetch(`${CESGA_API_URL}${endpoint}`);
+
+  if (!res.ok) {
+    const error = await res.json().catch(() => ({ detail: res.statusText }));
+    throw new Error(error.detail || `Error ${res.status}`);
+  }
+
+  return res.json();
+}
+
+// Submit → backend → Zyndek
 export async function submitJob(data: JobSubmitRequest): Promise<JobSubmitResponse> {
   return fetchApi<JobSubmitResponse>('/predict', {
     method: 'POST',
@@ -62,7 +76,7 @@ export async function getJobs(): Promise<{ job_id: string; fasta_filename: strin
   return fetchApi('/jobs/');
 }
 
-// Proteins
+// Proteins — directo a API CESGA pública
 export async function getProteins(params?: {
   category?: string;
   search?: string;
@@ -75,17 +89,17 @@ export async function getProteins(params?: {
   if (params?.min_length) query.set('min_length', String(params.min_length));
   if (params?.max_length) query.set('max_length', String(params.max_length));
   const qs = query.toString();
-  return fetchApi<CatalogProtein[]>(`/proteins/${qs ? `?${qs}` : ''}`);
+  return fetchCesga<CatalogProtein[]>(`/proteins/${qs ? `?${qs}` : ''}`);
 }
 
 export async function getProteinDetail(proteinId: string): Promise<ProteinDetail> {
-  return fetchApi<ProteinDetail>(`/proteins/${proteinId}`);
+  return fetchCesga<ProteinDetail>(`/proteins/${proteinId}`);
 }
 
 export async function getProteinSamples(): Promise<SampleProtein[]> {
-  return fetchApi<SampleProtein[]>('/proteins/samples');
+  return fetchCesga<SampleProtein[]>('/proteins/samples');
 }
 
 export async function checkHealth(): Promise<{ status: string }> {
-  return fetchApi<{ status: string }>('/health');
+  return fetchCesga<{ status: string }>('/health');
 }
