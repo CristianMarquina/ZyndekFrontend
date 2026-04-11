@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { LogIn, Eye, EyeOff } from 'lucide-react';
-import logo from '../Logo01.jpeg';
+import logo from '../Logo01.png';
 import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,

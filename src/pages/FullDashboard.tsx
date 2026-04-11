@@ -11,7 +11,7 @@ import {
   GitCompareArrows, ArrowLeftRight
 } from 'lucide-react';
 import AiChat from '../components/AiChat';
-import logo from '../Logo01.jpeg';
+import logo from '../Logo01.png';
 import {
   submitJob, getProteins, getJobStatus,
   getJobOutputs, getJobAccounting, checkHealth, getProteinDetail, getJobs
