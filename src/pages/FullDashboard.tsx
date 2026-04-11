@@ -10,7 +10,6 @@ import {
   CircleDot, Beaker, RotateCw, LogOut, PanelLeftClose, PanelLeft,
   GitCompareArrows, ArrowLeftRight
 } from 'lucide-react';
-import AiChat from '../components/AiChat';
 import logo from '../Logo01.png';
 import {
   submitJob, getProteins, getJobStatus,
@@ -385,8 +384,6 @@ export default function FullDashboard({ user, onLogout }: DashboardProps) {
           </main>
         </div>
 
-        {/* AI Chat floating */}
-        <AiChat />
       </div>
     </TooltipProvider>
   );
@@ -409,9 +406,9 @@ function IngestaSection({ fastaInput, setFastaInput, filename, setFilename, pres
   });
 
   const presets = {
-    fast:      { label: 'Vista rápida', desc: 'Resultado en minutos — menor precisión', icon: Zap,      gpus: 1, cpus: 4,  memory_gb: 16, max_runtime_seconds: 1800,  color: 'amber' },
-    standard:  { label: 'Estándar',     desc: 'Balance entre velocidad y calidad',     icon: Beaker,   gpus: 1, cpus: 8,  memory_gb: 32, max_runtime_seconds: 3600,  color: 'primary' },
-    precision: { label: 'Alta precisión', desc: 'Máxima calidad — más tiempo de cómputo', icon: Sparkles, gpus: 2, cpus: 16, memory_gb: 64, max_runtime_seconds: 7200, color: 'purple' },
+    fast:      { config_id: 'a1b2c3d4-0001-4000-8000-000000000001', label: 'Vista rápida', desc: 'Resultado en minutos — menor precisión', icon: Zap,      gpus: 0, cpus: 4,  memory_gb: 16, max_runtime_seconds: 1800,  color: 'amber' },
+    standard:  { config_id: 'a1b2c3d4-0002-4000-8000-000000000002', label: 'Estándar',     desc: 'Balance entre velocidad y calidad',     icon: Beaker,   gpus: 1, cpus: 8,  memory_gb: 32, max_runtime_seconds: 3600,  color: 'primary' },
+    precision: { config_id: 'a1b2c3d4-0003-4000-8000-000000000003', label: 'Alta precisión', desc: 'Máxima calidad — más tiempo de cómputo', icon: Sparkles, gpus: 2, cpus: 16, memory_gb: 64, max_runtime_seconds: 7200, color: 'purple' },
   };
   const currentPreset = presets[preset as keyof typeof presets];
 
@@ -445,6 +442,7 @@ function IngestaSection({ fastaInput, setFastaInput, filename, setFilename, pres
     submitMutation.mutate({
       fasta_sequence: fastaInput.trim(),
       fasta_filename: autoFilename,
+      config_id: currentPreset.config_id,
       gpus: currentPreset.gpus, cpus: currentPreset.cpus,
       memory_gb: currentPreset.memory_gb, max_runtime_seconds: currentPreset.max_runtime_seconds,
     });
@@ -580,6 +578,7 @@ function IngestaSection({ fastaInput, setFastaInput, filename, setFilename, pres
                 </button>
               );
             })}
+
           </div>
         </div>
       </form>
@@ -1451,6 +1450,7 @@ function VisorSection({ viewingJob, historyEntries, openInVisor }: {
               <PlddtChart plddtPerResidue={conf.plddt_per_residue} />
             </CardContent>
           </Card>
+
         </div>
       </div>
 

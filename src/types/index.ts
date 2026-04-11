@@ -1,6 +1,7 @@
 export interface JobSubmitRequest {
   fasta_sequence: string;
   fasta_filename: string;
+  config_id: string;
   gpus?: number;
   cpus?: number;
   memory_gb?: number;

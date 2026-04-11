@@ -55,7 +55,7 @@ async function fetchCesga<T>(endpoint: string): Promise<T> {
 export async function submitJob(data: JobSubmitRequest): Promise<JobSubmitResponse> {
   return fetchApi<JobSubmitResponse>('/predict', {
     method: 'POST',
-    body: JSON.stringify({ fasta_sequence: data.fasta_sequence }),
+    body: JSON.stringify({ fasta_sequence: data.fasta_sequence, config_id: data.config_id }),
   });
 }
 

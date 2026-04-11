@@ -7,6 +7,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import DocumentChip, { type UploadedDoc, type DocStatus } from './DocumentChip';
+import AiChat from '../AiChat';
 import type { Confidence, BiologicalData } from '../../types';
 
 interface SourcesPanelProps {
@@ -200,9 +201,15 @@ export default function SourcesPanel({
                 <p className="text-xs text-green-600 flex items-center gap-1 mt-2">
                   <Sparkles className="w-3 h-3" />
                   {readyCount} documento{readyCount !== 1 ? 's' : ''} indexado
-                  {readyCount !== 1 ? 's' : ''}. Pregunta en el chat para analizar.
+                  {readyCount !== 1 ? 's' : ''}.
                 </p>
               )}
+            </div>
+          )}
+
+          {readyCount > 0 && (
+            <div className="mt-4">
+              <AiChat />
             </div>
           )}
         </div>
