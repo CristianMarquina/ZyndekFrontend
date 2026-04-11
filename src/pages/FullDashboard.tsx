@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   FlaskConical, Send, Radar, Eye, BookOpen, History,
   AlertCircle, CheckCircle2, Loader2,
-  Info, Zap, Clock, XCircle, Cpu, ArrowRight, AlertTriangle,
+  Zap, Clock, XCircle, Cpu, ArrowRight, AlertTriangle,
   WifiOff, Download,
   Gauge, HardDrive, Activity, Droplets, Shield, Menu,
   HelpCircle, Hourglass, Terminal, Sparkles, FileDown,
