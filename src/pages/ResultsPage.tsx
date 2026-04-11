@@ -10,6 +10,7 @@ import BiologicalPanel from '../components/protein/BiologicalPanel';
 import AccountingPanel from '../components/protein/AccountingPanel';
 import ProteinInfoCard from '../components/protein/ProteinInfoCard';
 import DownloadPanel from '../components/protein/DownloadPanel';
+import SourcesPanel from '../components/sources/SourcesPanel';
 
 export default function ResultsPage() {
   const { jobId } = useParams<{ jobId: string }>();
@@ -102,6 +103,13 @@ export default function ResultsPage() {
           />
         </div>
       </div>
+
+      {/* Sources Panel — Protein Research Lab */}
+      <SourcesPanel
+        confidence={outputs.structural_data.confidence}
+        biologicalData={outputs.biological_data}
+        proteinName={outputs.protein_metadata?.protein_name}
+      />
 
       {/* Charts row */}
       <div className="grid lg:grid-cols-2 gap-6 mt-6">

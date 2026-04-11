@@ -27,6 +27,7 @@ import type {
 import MolViewer from '../components/viewer/MolViewer';
 import PlddtChart from '../components/charts/PlddtChart';
 import PaeHeatmap from '../components/charts/PaeHeatmap';
+import SourcesPanel from '../components/sources/SourcesPanel';
 
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../components/ui/card';
 import { Badge } from '../components/ui/badge';
@@ -1216,8 +1217,8 @@ function VisorSection({ viewingJob, historyEntries, openInVisor }: {
   };
 
   return (
-    <div className="p-6 animate-slide-up">
-      <div className="grid lg:grid-cols-[1fr_320px] gap-4 h-[calc(100vh-120px)]">
+    <div className="p-6 animate-slide-up space-y-6">
+      <div className="grid lg:grid-cols-[1fr_320px] gap-4 h-[calc(100vh-220px)]">
         {/* Left: 3D viewer with overlays */}
         <Card className="flex flex-col">
           <CardHeader className="pb-2 shrink-0">
@@ -1452,6 +1453,13 @@ function VisorSection({ viewingJob, historyEntries, openInVisor }: {
           </Card>
         </div>
       </div>
+
+      {/* Sources Panel — Protein Research Lab */}
+      <SourcesPanel
+        confidence={conf}
+        biologicalData={bio!}
+        proteinName={meta?.protein_name}
+      />
     </div>
   );
 }
