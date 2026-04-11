@@ -143,3 +143,8 @@ export interface HistoryEntry {
   status: JobStatus;
   protein_name?: string;
 }
+
+export interface ProteinOutputsResponse {
+  structural_data: StructuralData;
+  biological_data: BiologicalData;
+}

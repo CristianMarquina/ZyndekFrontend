@@ -8,6 +8,7 @@ import type {
   CatalogProtein,
   ProteinDetail,
   SampleProtein,
+  ProteinOutputsResponse,
 } from '../types';
 
 async function fetchApi<T>(endpoint: string, options?: RequestInit): Promise<T> {
@@ -65,6 +66,10 @@ export async function getProteins(params?: {
 
 export async function getProteinDetail(proteinId: string): Promise<ProteinDetail> {
   return fetchApi<ProteinDetail>(`/proteins/${proteinId}`);
+}
+
+export async function getProteinOutputs(proteinId: string): Promise<ProteinOutputsResponse> {
+  return fetchApi<ProteinOutputsResponse>(`/proteins/${proteinId}/outputs`);
 }
 
 export async function getProteinSamples(): Promise<SampleProtein[]> {
