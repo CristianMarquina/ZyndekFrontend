@@ -1,13 +1,12 @@
 import { Router, Request, Response } from 'express';
 import { submitPrediction } from '../services/zyndek';
-import { db } from '../services/firebase';
 
 export const predictRouter = Router();
 
 /**
  * POST /api/predict
  * Body: { fasta_sequence: string }
- * Forwards the FASTA sequence to Zyndek API, saves job to Firestore.
+ * Forwards the FASTA sequence to Zyndek API. NO escribe en Firebase (solo lectura).
  */
 predictRouter.post('/', async (req: Request, res: Response) => {
   try {
@@ -25,19 +24,9 @@ predictRouter.post('/', async (req: Request, res: Response) => {
 
     const result = await submitPrediction(fasta_sequence);
 
-    // Guardar en Firestore
-    const jobId = result.job_id || `job_${Date.now()}`;
-    await db.collection('fasta_jobs').doc(jobId).set({
-      fasta_sequence,
-      job_id: jobId,
-      status: 'PENDING',
-      created_at: new Date().toISOString(),
-      zyndek_message: result.message,
-    }, { merge: true });
-
     res.json({
       success: true,
-      job_id: jobId,
+      job_id: result.job_id,
       message: result.message,
     });
   } catch (err: any) {
