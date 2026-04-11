@@ -1,3 +1,5 @@
+//import { API_BASE_URL } from './config';
+import { auth } from '../firebase';
 import { API_BASE_URL, CESGA_API_URL } from './config';
 import type {
   JobSubmitRequest,
@@ -10,23 +12,33 @@ import type {
   SampleProtein,
 } from '../types';
 
+async function getToken(): Promise<string | null> {
+  const user = auth.currentUser;
+  if (!user) return null;
+  return user.getIdToken();
+}
+
 async function fetchApi<T>(endpoint: string, options?: RequestInit): Promise<T> {
+  const token = await getToken();
+
   const res = await fetch(`${API_BASE_URL}${endpoint}`, {
     ...options,
     headers: {
       'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...options?.headers,
     },
   });
 
   if (!res.ok) {
     const error = await res.json().catch(() => ({ detail: res.statusText }));
-    throw new Error(error.detail || `Error ${res.status}`);
+    throw new Error(error.detail || error.error || `Error ${res.status}`);
   }
 
   return res.json();
 }
 
+// Submit → backend → Zyndek (requires auth)
 // Fetch directo a la API CESGA (proteínas)
 async function fetchCesga<T>(endpoint: string): Promise<T> {
   const res = await fetch(`${CESGA_API_URL}${endpoint}`);

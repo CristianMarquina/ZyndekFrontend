@@ -1,11 +1,33 @@
 import { useState } from 'react';
 import { FlaskConical, LogIn, Eye, EyeOff } from 'lucide-react';
+import {
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+} from 'firebase/auth';
+import { FirebaseError } from 'firebase/app';
+import { auth } from '../firebase';
+import { API_BASE_URL } from '../api/config';
 
-interface LoginPageProps {
-  onLogin: (user: { name: string; email: string }) => void;
+function getFirebaseErrorMessage(error: FirebaseError): string {
+  switch (error.code) {
+    case 'auth/email-already-in-use':
+      return 'Este correo ya está registrado';
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+      return 'Correo o contraseña incorrectos';
+    case 'auth/weak-password':
+      return 'Contraseña demasiado débil (mínimo 6 caracteres)';
+    case 'auth/invalid-email':
+      return 'Correo electrónico inválido';
+    case 'auth/too-many-requests':
+      return 'Demasiados intentos fallidos. Espera un momento';
+    default:
+      return 'Error de autenticación. Inténtalo de nuevo';
+  }
 }
 
-export default function LoginPage({ onLogin }: LoginPageProps) {
+export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
@@ -14,7 +36,7 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
 
@@ -26,17 +48,48 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
       setError('Introduce tu nombre');
       return;
     }
-    if (password.length < 4) {
-      setError('Contraseña muy corta (min 4 caracteres)');
-      return;
-    }
 
     setLoading(true);
-    setTimeout(() => {
-      const userName = isRegister ? name.trim() : email.split('@')[0];
-      onLogin({ name: userName, email: email.trim() });
+
+    try {
+      if (isRegister) {
+        // 1. Crear usuario en Firebase Auth
+        const { user } = await createUserWithEmailAndPassword(auth, email.trim(), password);
+
+        // 2. Obtener token para llamar al backend
+        const token = await user.getIdToken();
+
+        // 3. Registrar en PostgreSQL con el rol investigator
+        const res = await fetch(`${API_BASE_URL}/auth/register`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ username: name.trim() }),
+        });
+
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          // Si falla el registro en backend, eliminar el usuario de Firebase para no dejar estado inconsistente
+          await user.delete();
+          setError(data.error || 'Error al registrar en el sistema');
+          return;
+        }
+      } else {
+        // Login: Firebase Auth verifica credenciales y onAuthStateChanged en AuthContext actualiza el estado
+        await signInWithEmailAndPassword(auth, email.trim(), password);
+      }
+      // No hace falta llamar onLogin — AuthContext detecta el cambio automáticamente
+    } catch (err) {
+      if (err instanceof FirebaseError) {
+        setError(getFirebaseErrorMessage(err));
+      } else {
+        setError('Error inesperado. Inténtalo de nuevo');
+      }
+    } finally {
       setLoading(false);
-    }, 800);
+    }
   };
 
   return (
@@ -142,7 +195,7 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
         </div>
 
         <p className="text-[10px] text-gray-400 text-center mt-4">
-          IMPACTHON 2026 · Los datos se almacenan localmente
+          IMPACTHON 2026 · Autenticación segura con Firebase
         </p>
       </div>
     </div>
