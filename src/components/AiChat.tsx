@@ -11,7 +11,7 @@ interface Message {
 const KNOWLEDGE_BASE: { keywords: string[]; response: string }[] = [
   {
     keywords: ['hola', 'hello', 'hi', 'buenas', 'saludos', 'hey'],
-    response: '¡Hola! 👋 Soy el asistente IA de **LocalFold**. Puedo ayudarte a entender tus resultados de predicción de proteínas, explicar métricas como pLDDT y PAE, o guiarte por la plataforma. ¿En qué te puedo ayudar?',
+    response: '¡Hola! 👋 Soy el asistente IA de **Protebio**. Puedo ayudarte a entender tus resultados de predicción de proteínas, explicar métricas como pLDDT y PAE, o guiarte por la plataforma. ¿En qué te puedo ayudar?',
   },
   {
     keywords: ['fasta', 'secuencia', 'formato', 'aminoacido', 'aminoácido'],
@@ -27,7 +27,7 @@ const KNOWLEDGE_BASE: { keywords: string[]; response: string }[] = [
   },
   {
     keywords: ['alphafold', 'prediccion', 'predicción', 'como funciona', 'cómo funciona', 'ia', 'inteligencia artificial', 'red neuronal'],
-    response: '**AlphaFold2** es una red neuronal de DeepMind que predice la estructura 3D de proteínas:\n\n1️⃣ **MSA** (Multiple Sequence Alignment): Busca proteínas similares en bases de datos evolutivas\n2️⃣ **Evoformer**: Analiza patrones de co-evolución entre residuos\n3️⃣ **Structure Module**: Genera coordenadas 3D atómicas\n4️⃣ **Recycling**: Refina la predicción iterativamente\n\n🏆 En 2020 resolvió el problema del plegado de proteínas con precisión experimental.\n\n💡 LocalFold ejecuta AlphaFold2 en las **GPUs NVIDIA A100** del supercomputador CESGA FinisTerrae III.',
+    response: '**AlphaFold2** es una red neuronal de DeepMind que predice la estructura 3D de proteínas:\n\n1️⃣ **MSA** (Multiple Sequence Alignment): Busca proteínas similares en bases de datos evolutivas\n2️⃣ **Evoformer**: Analiza patrones de co-evolución entre residuos\n3️⃣ **Structure Module**: Genera coordenadas 3D atómicas\n4️⃣ **Recycling**: Refina la predicción iterativamente\n\n🏆 En 2020 resolvió el problema del plegado de proteínas con precisión experimental.\n\n💡 Protebio ejecuta AlphaFold2 en las **GPUs NVIDIA A100** del supercomputador CESGA FinisTerrae III.',
   },
   {
     keywords: ['slurm', 'cola', 'queue', 'supercomputador', 'cesga', 'gpu', 'hpc', 'recurso'],
@@ -51,7 +51,7 @@ const KNOWLEDGE_BASE: { keywords: string[]; response: string }[] = [
   },
   {
     keywords: ['ayuda', 'help', 'que puedo', 'qué puedo', 'funciones', 'usar', 'empezar', 'tutorial'],
-    response: '**Guía rápida de LocalFold:**\n\n📝 **Ingesta**: Pega tu secuencia FASTA o elige del catálogo. Selecciona un preset y envía.\n\n📡 **Radar**: Monitorea el progreso de tu predicción en tiempo real. Verás el pipeline de ejecución paso a paso.\n\n👁️ **Visor**: Explora la estructura 3D, gráficos de confianza, datos biológicos y descarga archivos.\n\n📚 **Catálogo**: 22 proteínas reales listas para predecir con un click.\n\n📜 **Historial**: Todos tus trabajos anteriores.\n\n💡 **Pregúntame** sobre pLDDT, PAE, AlphaFold2 o cualquier término que no entiendas.',
+    response: '**Guía rápida de Protebio:**\n\n📝 **Ingesta**: Pega tu secuencia FASTA o elige del catálogo. Selecciona un preset y envía.\n\n📡 **Radar**: Monitorea el progreso de tu predicción en tiempo real. Verás el pipeline de ejecución paso a paso.\n\n👁️ **Visor**: Explora la estructura 3D, gráficos de confianza, datos biológicos y descarga archivos.\n\n📚 **Catálogo**: 22 proteínas reales listas para predecir con un click.\n\n📜 **Historial**: Todos tus trabajos anteriores.\n\n💡 **Pregúntame** sobre pLDDT, PAE, AlphaFold2 o cualquier término que no entiendas.',
   },
   {
     keywords: ['gracias', 'thanks', 'genial', 'perfecto', 'ok', 'vale', 'entendido'],
@@ -80,7 +80,7 @@ export default function AiChat() {
     {
       id: '0',
       role: 'assistant',
-      content: '¡Hola! 👋 Soy el asistente IA de **LocalFold**. Puedo explicarte conceptos como pLDDT, PAE, o ayudarte a interpretar tus resultados. ¿En qué te puedo ayudar?',
+      content: '¡Hola! 👋 Soy el asistente IA de **Protebio**. Puedo explicarte conceptos como pLDDT, PAE, o ayudarte a interpretar tus resultados. ¿En qué te puedo ayudar?',
       timestamp: new Date(),
     },
   ]);
@@ -172,7 +172,7 @@ export default function AiChat() {
             </div>
             <div className="flex-1">
               <h3 className="text-white font-semibold text-sm">Asistente IA</h3>
-              <p className="text-blue-200 text-[10px]">Powered by LocalFold · Explica tus resultados</p>
+              <p className="text-blue-200 text-[10px]">Powered by Protebio · Explica tus resultados</p>
             </div>
             <button onClick={() => setIsOpen(false)} className="text-white/60 hover:text-white transition-colors">
               <ChevronDown className="w-5 h-5" />

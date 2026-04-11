@@ -11,6 +11,7 @@ import {
   GitCompareArrows, ArrowLeftRight
 } from 'lucide-react';
 import AiChat from '../components/AiChat';
+import logo from '../Logo01.jpeg';
 import {
   submitJob, getProteins, getJobStatus,
   getJobOutputs, getJobAccounting, checkHealth, getProteinDetail, getJobs
@@ -87,11 +88,11 @@ interface DashboardProps {
 export default function FullDashboard({ user, onLogout }: DashboardProps) {
   const queryClient = useQueryClient();
   const [section, setSection] = useState<Section>(() => {
-    const saved = localStorage.getItem('localfold_section');
+    const saved = localStorage.getItem('protebio_section');
     return (saved && ['ingesta', 'radar', 'visor', 'catalog', 'history', 'comparar'].includes(saved)) ? saved as Section : 'ingesta';
   });
   const [sidebarOpen, setSidebarOpen] = useState(() => {
-    const saved = localStorage.getItem('localfold_sidebar');
+    const saved = localStorage.getItem('protebio_sidebar');
     return saved !== null ? saved === 'true' : true;
   });
   const [mobileSidebar, setMobileSidebar] = useState(false);
@@ -99,7 +100,7 @@ export default function FullDashboard({ user, onLogout }: DashboardProps) {
   const [fastaInput, setFastaInput] = useState('');
   const [filename, setFilename] = useState('proteina.fasta');
   const [preset, setPreset] = useState<'fast' | 'standard' | 'precision'>(() => {
-    const saved = localStorage.getItem('localfold_preset');
+    const saved = localStorage.getItem('protebio_preset');
     return (saved && ['fast', 'standard', 'precision'].includes(saved)) ? saved as 'fast' | 'standard' | 'precision' : 'standard';
   });
 
@@ -110,9 +111,9 @@ export default function FullDashboard({ user, onLogout }: DashboardProps) {
   const [catalogCategory, setCatalogCategory] = useState('all');
 
   // Persist user preferences to localStorage
-  useEffect(() => { localStorage.setItem('localfold_section', section); }, [section]);
-  useEffect(() => { localStorage.setItem('localfold_sidebar', String(sidebarOpen)); }, [sidebarOpen]);
-  useEffect(() => { localStorage.setItem('localfold_preset', preset); }, [preset]);
+  useEffect(() => { localStorage.setItem('protebio_section', section); }, [section]);
+  useEffect(() => { localStorage.setItem('protebio_sidebar', String(sidebarOpen)); }, [sidebarOpen]);
+  useEffect(() => { localStorage.setItem('protebio_preset', preset); }, [preset]);
 
   const healthQuery = useQuery({
     queryKey: ['health'],
@@ -154,7 +155,7 @@ export default function FullDashboard({ user, onLogout }: DashboardProps) {
     { key: 'radar' as Section, label: 'Radar', icon: Radar, desc: 'Monitor de jobs' },
     { key: 'visor' as Section, label: 'Visor', icon: Eye, desc: 'Resultados 3D' },
     { key: 'comparar' as Section, label: 'Comparar', icon: GitCompareArrows, desc: 'Lado a lado' },
-    { key: 'catalog' as Section, label: 'Catálogo', icon: BookOpen, desc: '22 proteínas' },
+    { key: 'catalog' as Section, label: 'Catálogo', icon: BookOpen, desc: 'proteínas' },
     { key: 'history' as Section, label: 'Historial', icon: History, desc: 'Actividad' },
   ];
 
@@ -189,15 +190,9 @@ export default function FullDashboard({ user, onLogout }: DashboardProps) {
           bg-white border-r border-gray-200/80 flex flex-col transition-all duration-300 ease-in-out shadow-sm
         `}>
           <div className={`p-3 border-b border-gray-100 flex items-center ${sidebarOpen ? 'gap-2.5 px-4' : 'justify-center'}`}>
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-600 to-indigo-600 flex items-center justify-center shadow-md shadow-blue-600/25 shrink-0">
-              <FlaskConical className="w-4 h-4 text-white" />
-            </div>
             {sidebarOpen && (
               <div className="overflow-hidden">
-                <span className="text-sm font-bold text-secondary whitespace-nowrap tracking-tight">
-                  Local<span className="text-primary">Fold</span>
-                </span>
-                <p className="text-[9px] text-gray-400 -mt-0.5 tracking-wide">CESGA · FINIS TERRAE III</p>
+                <img src={logo} alt="Logo" className="h-8 w-auto object-contain" />
               </div>
             )}
           </div>
@@ -637,7 +632,7 @@ function IngestaSection({ fastaInput, setFastaInput, filename, setFilename, pres
             </button>
 
             <h2 className="text-lg font-bold text-secondary mb-1">Catálogo de proteínas</h2>
-            <p className="text-xs text-gray-400 mb-3">22 proteínas con metadata real (UniProt, PDB) — click para cargar en Ingesta</p>
+            <p className="text-xs text-gray-400 mb-3">proteínas con metadata real (UniProt, PDB) — click para cargar en Ingesta</p>
 
             <input
               type="text"
@@ -1857,7 +1852,7 @@ function CatalogSection({ search, setSearch, category, setCategory, onSelectProt
     <div className="p-6 animate-slide-up">
       <div className="mb-5">
         <h2 className="text-xl font-bold text-secondary">Catálogo de proteinas</h2>
-        <p className="text-sm text-gray-500 mt-1">22 proteinas con metadata real (UniProt, PDB) — click para cargar en Ingesta</p>
+        <p className="text-sm text-gray-500 mt-1">Proteinas con metadata real (UniProt, PDB) — click para cargar en Ingesta</p>
       </div>
 
       <div className="flex gap-3 mb-5">
@@ -1917,7 +1912,7 @@ function HistorySection({ entries, openInVisor, goToRadar }: {
   return (
     <div className="p-6 animate-slide-up">
       <h2 className="text-xl font-bold text-secondary mb-2">Historial de trabajos</h2>
-      <p className="text-sm text-gray-500 mb-5">Todos tus jobs enviados en esta sesion — datos almacenados localmente</p>
+      <p className="text-sm text-gray-500 mb-5">Todos tus trabajos</p>
 
       {entries.length === 0 ? (
         <div className="text-center py-20">

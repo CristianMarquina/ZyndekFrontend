@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { FlaskConical, LogIn, Eye, EyeOff } from 'lucide-react';
+import { LogIn, Eye, EyeOff } from 'lucide-react';
+import logo from '../Logo01.jpeg';
 import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
@@ -96,25 +97,17 @@ export default function LoginPage() {
     <div className="min-h-screen flex items-center justify-center bg-gray-50 p-4">
       <div className="w-full max-w-sm">
         {/* Logo */}
-        <div className="flex items-center gap-3 mb-8 justify-center">
-          <div className="w-10 h-10 rounded-lg bg-blue-600 flex items-center justify-center">
-            <FlaskConical className="w-5 h-5 text-white" />
-          </div>
-          <div>
-            <h1 className="text-xl font-bold text-gray-900">
-              Local<span className="text-blue-600">Fold</span>
-            </h1>
-            <p className="text-[10px] text-gray-400">CESGA · FinisTerrae III</p>
-          </div>
+        <div className="flex justify-center mb-8">
+          <img src={logo} alt="Protebio" className="h-20 object-contain" />
         </div>
 
         {/* Card */}
         <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-sm">
-          <h2 className="text-lg font-semibold text-gray-900 mb-1">
+          <h2 className="text-lg font-semibold text-blue-900 mb-1">
             {isRegister ? 'Crear cuenta' : 'Iniciar sesión'}
           </h2>
-          <p className="text-xs text-gray-500 mb-5">
-            {isRegister ? 'Regístrate para predecir estructuras' : 'Accede a tu panel de proteínas'}
+          <p className="text-xs text-gray-700 mb-5">
+            {isRegister ? 'Regístrate para predecir estructuras' : 'Accede'}
           </p>
 
           <form onSubmit={handleSubmit} className="space-y-3">

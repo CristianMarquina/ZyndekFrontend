@@ -313,7 +313,7 @@ export default function SubmitPage() {
             </button>
 
             <h2 className="text-lg font-bold text-secondary mb-1">Catálogo de proteínas</h2>
-            <p className="text-xs text-gray-400 mb-3">22 proteínas con metadata real (UniProt, PDB) — click para cargar</p>
+            <p className="text-xs text-gray-400 mb-3">proteínas con metadata real (UniProt, PDB) — click para cargar</p>
 
             <input
               type="text"
