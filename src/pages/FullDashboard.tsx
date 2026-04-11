@@ -12,7 +12,7 @@ import {
 import AiChat from '../components/AiChat';
 import {
   submitJob, getProteinSamples, getProteins, getJobStatus,
-  getJobOutputs, getJobAccounting, checkHealth, getProteinDetail
+  getJobOutputs, getJobAccounting, checkHealth, getProteinDetail, getJobs
 } from '../api/client';
 import {
   validateFasta, addToHistory, updateHistoryStatus, getHistory,
@@ -120,8 +120,33 @@ export default function FullDashboard({ user, onLogout }: DashboardProps) {
     retryDelay: 5000,
   });
 
-  const refreshHistory = useCallback(() => setHistoryEntries(getHistory()), []);
-  const activeJobs = historyEntries.filter(h => h.status === 'PENDING' || h.status === 'RUNNING');
+  // Cargar jobs de Firestore y combinar con localStorage
+  const firestoreJobsQuery = useQuery({
+    queryKey: ['firestore-jobs'],
+    queryFn: getJobs,
+    refetchInterval: 10000,
+  });
+
+  const refreshHistory = useCallback(() => {
+    const local = getHistory();
+    setHistoryEntries(local);
+    firestoreJobsQuery.refetch();
+  }, []);
+
+  // Combinar: Firestore tiene prioridad, localStorage solo si no hay datos remotos
+  const mergedEntries = useMemo(() => {
+    const remote = (firestoreJobsQuery.data || []) as HistoryEntry[];
+    // Si hay datos de Firestore, usar solo esos
+    if (remote.length > 0) return remote.sort((a, b) =>
+      new Date(b.submitted_at).getTime() - new Date(a.submitted_at).getTime()
+    );
+    // Fallback: localStorage
+    return historyEntries.sort((a, b) =>
+      new Date(b.submitted_at).getTime() - new Date(a.submitted_at).getTime()
+    );
+  }, [historyEntries, firestoreJobsQuery.data]);
+
+  const activeJobs = mergedEntries.filter(h => h.status === 'PENDING' || h.status === 'RUNNING');
 
   const navItems = [
     { key: 'ingesta' as Section, label: 'Ingesta', icon: Send, desc: 'Nueva predicción' },
@@ -322,7 +347,7 @@ export default function FullDashboard({ user, onLogout }: DashboardProps) {
             )}
             {section === 'radar' && (
               <RadarSection
-                historyEntries={historyEntries}
+                historyEntries={mergedEntries}
                 refreshHistory={refreshHistory}
                 selectedJobId={selectedJobId}
                 setSelectedJobId={setSelectedJobId}
@@ -332,7 +357,7 @@ export default function FullDashboard({ user, onLogout }: DashboardProps) {
             {section === 'visor' && (
               <VisorSection
                 viewingJob={viewingJob}
-                historyEntries={historyEntries}
+                historyEntries={mergedEntries}
                 openInVisor={openInVisor}
               />
             )}
@@ -349,7 +374,7 @@ export default function FullDashboard({ user, onLogout }: DashboardProps) {
             )}
             {section === 'history' && (
               <HistorySection
-                entries={historyEntries}
+                entries={mergedEntries}
                 openInVisor={openInVisor}
                 goToRadar={(jobId: string) => { setSelectedJobId(jobId); setSection('radar'); }}
               />

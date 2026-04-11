@@ -47,6 +47,11 @@ export async function getJobAccounting(jobId: string): Promise<JobAccountingResp
   return fetchApi<JobAccountingResponse>(`/jobs/${jobId}/accounting`);
 }
 
+// Jobs list from Firestore
+export async function getJobs(): Promise<{ job_id: string; fasta_filename: string; submitted_at: string; status: string; protein_name: string | null }[]> {
+  return fetchApi('/jobs/');
+}
+
 // Proteins
 export async function getProteins(params?: {
   category?: string;
