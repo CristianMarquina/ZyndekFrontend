@@ -90,6 +90,7 @@ export default function SubmitPage() {
     submitMutation.mutate({
       fasta_sequence: fastaInput.trim(),
       fasta_filename: autoFilename,
+      config_id: preset.id,
       gpus: preset.gpus,
       cpus: preset.cpus,
       memory_gb: preset.memoryGb,
