@@ -9,8 +9,16 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 const DIST = join(__dirname, 'dist');
 
-// Servir archivos estáticos del build de Vite
-app.use(express.static(DIST));
+// Servir archivos estáticos del build de Vite con MIME types correctos
+app.use(express.static(DIST, {
+  setHeaders: (res, filePath) => {
+    if (filePath.endsWith('.js')) {
+      res.setHeader('Content-Type', 'application/javascript');
+    } else if (filePath.endsWith('.css')) {
+      res.setHeader('Content-Type', 'text/css');
+    }
+  },
+}));
 
 // Todas las rutas devuelven index.html (SPA)
 app.get('/{*splat}', (_req, res) => {
