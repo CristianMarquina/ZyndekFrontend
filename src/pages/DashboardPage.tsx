@@ -174,6 +174,7 @@ export default function DashboardPage() {
     submitMutation.mutate({
       fasta_sequence: fastaInput.trim(),
       fasta_filename: filename,
+      config_id: 'standard',
       gpus, cpus, memory_gb: memoryGb, max_runtime_seconds: maxRuntime,
     });
   };
